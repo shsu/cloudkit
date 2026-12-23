@@ -1,6 +1,6 @@
 # CloudVault: a Mac manager and an iPhone player
 
-Status: draft for review. Nothing described here is built yet unless "What exists today" says so.
+Status: approved on 2026-12-23. Nothing described here is built yet unless "What exists today" says so.
 
 ## Intent
 
