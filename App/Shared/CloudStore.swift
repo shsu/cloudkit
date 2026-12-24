@@ -43,7 +43,11 @@ enum VaultError: LocalizedError {
     private let zone = CKRecordZone(zoneName: "Items")
     private var records: [String: CKRecord] = [:]
     private var token: CKServerChangeToken?
+    /// Changes on every lock.
     private var generation = 0
+    /// Changes when the list starts over, so that an older page can't write into the new one.
+    private var listing = 0
+    private var isLocked = true
 
     /// File contents sit in their own zone, so listing the vault never has to walk through them.
     private let pieceZone = CKRecordZone(zoneName: "Pieces")
@@ -110,9 +114,18 @@ enum VaultError: LocalizedError {
     /// Finished pieces stay, because they are encrypted and a piece never changes.
     func forget() {
         generation += 1
-        (tree, records, token) = (Tree(), [:], nil)
+        isLocked = true
+        startOver()
         (recent, lastRead) = ([], nil)
         for (id, piece) in cache where piece.file == nil { discard(id) }
+    }
+
+    func unlock() { isLocked = false }
+
+    /// The next refresh reads the whole list again. Playback goes on.
+    private func startOver() {
+        listing += 1
+        (tree, records, token) = (Tree(), [:], nil)
     }
 
     /// Deletes every cached piece. Loading ahead starts again with the next read.
@@ -122,7 +135,7 @@ enum VaultError: LocalizedError {
     }
 
     func refresh() async throws(VaultError) {
-        let mine = generation
+        let mine = listing
         // Picked before the list is read. The list can miss an upload that was still running then.
         let abandoned = Self.pendingUploads.filter { !uploading.contains($0.key) }
         do {
@@ -133,7 +146,7 @@ enum VaultError: LocalizedError {
                     inZoneWith: zone.zoneID, since: since, desiredKeys: ["name", "parent", "isFolder", "size", "pieceSize", "trashed", "info"],
                     resultsLimit: nil)
                 // A lock, or a refresh that ran alongside this one, makes this page out of date.
-                guard mine == generation, since == token else { return }
+                guard mine == listing, since == token else { return }
                 for result in page.modificationResultsByID.values { keep(try result.get().record) }
                 for deletion in page.deletions { drop(deletion.recordID.recordName) }
                 token = page.changeToken
@@ -141,16 +154,16 @@ enum VaultError: LocalizedError {
             }
             await remove(abandoned)
         } catch let error as CKError where error.code == .zoneNotFound || error.code == .userDeletedZone {
-            guard mine == generation else { return }
-            forget()
+            guard mine == listing else { return }
+            startOver()
             clearCache()  // the files that the pieces belong to are gone
             do {
                 _ = try await database.save(pieceZone)
                 _ = try await database.save(zone)
             } catch { throw VaultError(error) }
         } catch let error as CKError where error.code == .changeTokenExpired {
-            guard mine == generation, token != nil else { return }
-            forget()
+            guard mine == listing, token != nil else { return }
+            startOver()
             try await refresh()
         } catch { throw VaultError(error) }
     }
@@ -376,7 +389,7 @@ enum VaultError: LocalizedError {
 
     /// One piece, while the ones after it load in the background, up to `limit` of them.
     func piece(_ index: Int, of item: Item, ahead limit: Int? = nil) async throws(VaultError) -> Data {
-        guard !tree.items.isEmpty else { throw VaultError(CancellationError()) }  // locked, and a preview can still ask before its screen goes away
+        guard !isLocked else { throw VaultError(CancellationError()) }  // a preview can still ask before its screen goes away
         let pieces = try pieces(of: item)
         let mine = generation
         let id = PieceID(item: item.id, index: index)

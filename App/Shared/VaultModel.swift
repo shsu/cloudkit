@@ -95,6 +95,7 @@ import Observation
             return
         }
         phase = .unlocked
+        store.unlock()
         await refresh()
     }
 
