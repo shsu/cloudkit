@@ -35,8 +35,9 @@ nonisolated func bitrateText(_ bits: Double) -> String {
     bits >= 1_000_000 ? String(format: "%.1f Mbps", bits / 1_000_000) : String(format: "%.0f kbps", bits / 1000)
 }
 
+/// A player reports a time that it doesn't know yet as "not a number".
 nonisolated func lengthText(_ seconds: Double) -> String {
-    let total = Int(seconds.rounded())
+    guard let total = Int(exactly: seconds.rounded()) else { return "--:--" }
     let (hours, minutes, rest) = (total / 3600, total / 60 % 60, total % 60)
     return hours > 0 ? String(format: "%d:%02d:%02d", hours, minutes, rest) : String(format: "%d:%02d", minutes, rest)
 }

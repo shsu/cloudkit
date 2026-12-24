@@ -18,7 +18,10 @@ import Testing
         #expect(bitrateText(bits) == text)
     }
 
-    @Test(arguments: [(65, "1:05"), (3725, "1:02:05"), (0.4, "0:00"), (59.6, "1:00")] as [(Double, String)])
+    @Test(
+        arguments: [
+            (65, "1:05"), (3725, "1:02:05"), (0.4, "0:00"), (59.6, "1:00"), (.nan, "--:--"), (.infinity, "--:--"), (-.infinity, "--:--"), (1e300, "--:--"),
+        ] as [(Double, String)])
     func showsLength(seconds: Double, text: String) {
         #expect(lengthText(seconds) == text)
     }

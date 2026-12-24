@@ -28,6 +28,8 @@ private struct PlayerControls: View {
     @State private var dragged: Double?
     /// Where an unfinished jump goes. Reading from iCloud can take a while, and the next skip counts from here.
     @State private var target: Double?
+    /// Tells a jump from a newer one to the same second.
+    @State private var jumps = 0
     @State private var showsControls = true
     /// Each change gives the controls another 3 seconds.
     @State private var uses = 0
@@ -163,9 +165,11 @@ private struct PlayerControls: View {
     private func seek(to seconds: Double) {
         target = seconds
         uses += 1
+        jumps += 1
+        let mine = jumps
         Task {
             _ = await player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600))
-            if target == seconds { target = nil }
+            if mine == jumps { target = nil }
         }
     }
 
@@ -195,7 +199,7 @@ private struct Scrubber: View {
 
     private var shown: Double { dragged ?? target ?? now }
     private var end: Double { duration.isFinite ? max(duration, 1) : 1 }
-    private var total: String { duration.isFinite ? lengthText(duration) : "--:--" }
+    private var total: String { lengthText(duration) }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -220,10 +224,10 @@ private struct Scrubber: View {
             guard duration.isFinite else { return }
             seek(skipTarget(from: shown, by: direction == .increment ? duration / 20 : -duration / 20, duration: duration))
         }
-        .onChange(of: target) { if target == nil { now = player.currentTime().seconds } }
+        .onChange(of: target) { if target == nil { show(player.currentTime()) } }
         .onAppear {
             observer = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 2), queue: .main) { time in
-                MainActor.assumeIsolated { if time.isNumeric { now = time.seconds } }
+                MainActor.assumeIsolated { show(time) }
             }
         }
         .onDisappear {
@@ -231,6 +235,8 @@ private struct Scrubber: View {
             observer = nil
         }
     }
+
+    private func show(_ time: CMTime) { if time.isNumeric { now = time.seconds } }
 }
 
 /// Apple's own player view takes the same touches as our gestures.
