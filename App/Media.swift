@@ -78,7 +78,8 @@ enum Thumbnail {
 
 /// Feeds AVPlayer straight from iCloud, so playback starts after the first pieces.
 final class MediaStream: NSObject, AVAssetResourceLoaderDelegate {
-    let asset: AVURLAsset
+    /// Nil if the item's ID can't be part of an address. The player then shows an error.
+    let asset: AVURLAsset?
     private let item: Item
     private let store: CloudStore
     private let ahead: Int?
@@ -87,9 +88,9 @@ final class MediaStream: NSObject, AVAssetResourceLoaderDelegate {
     init(_ item: Item, from store: CloudStore, ahead: Int? = nil) {
         (self.item, self.store, self.ahead) = (item, store, ahead)
         // A made-up scheme is what makes AVPlayer ask the delegate instead of the network.
-        asset = AVURLAsset(url: URL(string: "cloudvault://\(item.id)")!)
+        asset = URL(string: "cloudvault://\(item.id)").map { AVURLAsset(url: $0) }
         super.init()
-        asset.resourceLoader.setDelegate(self, queue: .main)
+        asset?.resourceLoader.setDelegate(self, queue: .main)
     }
 
     func stop() {

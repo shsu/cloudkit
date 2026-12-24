@@ -68,7 +68,7 @@ nonisolated struct Tree {
     }
 
     var trash: [Item] {
-        items.values.filter { $0.trashed != nil }.sorted { ($0.trashed!, $0.id) > ($1.trashed!, $1.id) }
+        items.values.filter { $0.trashed != nil }.sorted { ($0.trashed ?? .distantPast, $0.id) > ($1.trashed ?? .distantPast, $1.id) }
     }
 
     /// The item and everything inside it, contents before their folder.

@@ -35,7 +35,7 @@ final class Playback {
 
     init(_ item: Item, from store: CloudStore, ahead: Int? = nil) {
         stream = MediaStream(item, from: store, ahead: ahead)
-        player = AVPlayer(playerItem: AVPlayerItem(asset: stream.asset))
+        player = AVPlayer(playerItem: stream.asset.map { AVPlayerItem(asset: $0) })
     }
 
     /// Waits until the player knows the duration, because it can't jump to a time before that.
@@ -179,9 +179,12 @@ private struct PlayerControls: View {
         .foregroundStyle(.white)
         .onReceive(player.publisher(for: \.timeControlStatus).receive(on: DispatchQueue.main)) { isPlaying = $0 != .paused }
         .onReceive(player.publisher(for: \.currentItem?.status).receive(on: DispatchQueue.main)) {
-            if $0 == .failed { problem = player.currentItem?.error?.localizedDescription ?? "Export it to open it in another app." }
+            if $0 == .failed { showProblem() }
         }
+        .onAppear { if player.currentItem == nil { showProblem() } }
     }
+
+    private func showProblem() { problem = player.currentItem?.error?.localizedDescription ?? "Export it to open it in another app." }
 
     private var duration: Double { player.currentItem?.duration.seconds ?? .nan }
 
