@@ -324,3 +324,5 @@ struct DataImage: View {
         #endif
     }
 }
+
+func probeMacOnlyFault() -> UIImage? { nil }
