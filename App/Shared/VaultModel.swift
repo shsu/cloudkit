@@ -7,7 +7,8 @@ import Observation
     private(set) var phase = Phase.locked
     private(set) var tree = Tree()
     private(set) var activity: String?
-    var message: String?
+    /// Closing the message marks what an import had to say as read. A lock clears it too, and then the next unlock shows it again.
+    var message: String? { didSet { if message == nil, phase == .unlocked { imported = nil } } }
     var preview: URL?
     /// The photo, video or recording on screen.
     var viewing: Item?
@@ -22,6 +23,10 @@ import Observation
     /// Set while something plays. Locking calls it directly, because a hidden screen may not update right away.
     @ObservationIgnored var stopPlayback: (() -> Void)?
     @ObservationIgnored let store: CloudStore
+    /// The iPhone app never shows or calls it.
+    let imports: ImportQueue
+    /// What imports had to say, until the owner has read it. It can hold names, so only `message` shows it, and only while the vault is open.
+    @ObservationIgnored private var imported: String?
     @ObservationIgnored private var wantedThumbnails: Set<String> = []
     @ObservationIgnored private let folder: URL
     @ObservationIgnored private var openFiles: OpenFiles?
@@ -29,12 +34,15 @@ import Observation
     @ObservationIgnored private var session = 0
 
     init(store: CloudStore? = nil, folder: URL = .temporaryDirectory.appending(path: "Vault")) {
-        self.store = store ?? CloudStore()
-        self.folder = folder
+        let store = store ?? CloudStore()
+        (self.store, self.folder) = (store, folder)
+        imports = ImportQueue(store: store, folder: folder)
         do {
             try OpenFiles.removeLeftovers(in: folder)
             phase = try PinStore.load() == nil ? .setup : .locked
         } catch { message = error.localizedDescription }
+        imports.onItem = { [weak self] in if let self, phase == .unlocked { tree = self.store.tree } }
+        imports.onEnd = { [weak self] in self?.importEnded($0, failed: $1) }
     }
 
     // MARK: Lock
@@ -96,6 +104,7 @@ import Observation
         }
         phase = .unlocked
         store.unlock()
+        if let imported { tell(imported) }
         await refresh()
     }
 
@@ -219,48 +228,15 @@ import Observation
 
     // MARK: Add and export
 
-    /// Keeps going after a lock, so files already picked still arrive.
-    func add(_ urls: [URL], to parent: String) async {
-        #if os(macOS)
-            let awake = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Adding files to the vault")
-            defer { ProcessInfo.processInfo.endActivity(awake) }
-        #endif
-        var failed: [String] = []
-        let mine = session
-        for (index, url) in urls.enumerated() {
-            activity = "Adding \(index + 1) of \(urls.count). Keep the app open…"
-            do {
-                let scoped = url.startAccessingSecurityScopedResource()
-                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                guard try url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory != true else { throw VaultError.cloud("folders can’t be added yet") }
-                // Uploads from a private copy, because CloudKit rejects a file that changes while it uploads.
-                let uploads = try OpenFiles(in: folder)
-                let copy = try uploads.slot(named: url.lastPathComponent)
-                try await CloudStore.copy(url, to: copy)
-                try await store.addFile(
-                    copy, named: url.lastPathComponent, in: parent, thumbnail: await Thumbnail.make(copy), info: await MediaInfo.read(copy),
-                    scratch: uploads.folder,
-                    waiting: { activity = "Adding \(index + 1) of \(urls.count). Waiting for iCloud…" },
-                    progress: { activity = "Adding \(index + 1) of \(urls.count), \($0.formatted(.percent.precision(.fractionLength(0)))). Keep the app open…" }
-                )
-                if mine == session { tree = store.tree }
-            } catch { failed.append("\(url.lastPathComponent): \(error.localizedDescription)") }
-        }
-        activity = nil
-        guard mine == session, phase == .unlocked else {  // Photos can hand over its files after a lock
-            if !failed.isEmpty { message = "\(failed.count) of \(urls.count) files weren’t added." }  // no names on the lock screen
-            return
-        }
-        message =
-            failed.isEmpty
-            ? "Added \(urls.count). The originals are still where they were."
-            : "Not added:\n" + failed.joined(separator: "\n")
-    }
+    /// Returns when these files and folders are done. Goes on after a lock.
+    func add(_ urls: [URL], to parent: String) async { await imports.add(urls, to: parent) }
 
-    /// Adds copies that the photo picker made, then removes them.
-    func addPicked(_ files: [URL], to parent: String) async {
-        await add(files, to: parent)
-        for file in files { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+    /// Adds copies that the photo picker made, and removes them. `missing` counts the ones that it couldn't make.
+    func addPicked(_ files: [URL], missing: Int = 0, to parent: String) async { await imports.add(files, to: parent, arePicked: true, missing: missing) }
+
+    private func importEnded(_ summary: String, failed: String?) {
+        imported = [imported, summary].compactMap(\.self).joined(separator: "\n\n")
+        if phase == .unlocked { tell(summary) } else if let failed { message = failed }
     }
 
     func export(_ ids: [String], to destination: URL) async {
@@ -272,7 +248,7 @@ import Observation
         // A new folder each time, so an export never overwrites anything.
         let target = destination.appending(path: "Vault Export \(UUID().uuidString.prefix(8))")
         do { try FileManager.default.createDirectory(at: target, withIntermediateDirectories: false) } catch {
-            message = error.localizedDescription
+            tell(error.localizedDescription)
             return
         }
         var finished = 0
@@ -293,17 +269,20 @@ import Observation
             return
         }
         activity = nil
-        message =
+        tell(
             failed.isEmpty
-            ? "Exported \(plan.count) items to “\(target.lastPathComponent)”. These copies are not locked."
-            : "Not exported:\n" + failed.joined(separator: "\n")
+                ? "Exported \(plan.count) items to “\(target.lastPathComponent)”. These copies are not locked."
+                : "Not exported:\n" + failed.joined(separator: "\n"))
     }
+
+    /// Keeps a message that nobody has closed yet, because an import can end at any moment.
+    private func tell(_ text: String) { message = [text, message].compactMap(\.self).joined(separator: "\n\n") }
 
     private func work(_ label: String, _ body: () async throws(VaultError) -> Void) async {
         guard phase == .unlocked else { return }
         let mine = session
         activity = label
-        do { try await body() } catch { if mine == session { message = error.localizedDescription } }
+        do { try await body() } catch { if mine == session { tell(error.localizedDescription) } }
         guard mine == session else { return }
         (activity, tree) = (nil, store.tree)
     }
