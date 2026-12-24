@@ -60,14 +60,16 @@ extension T {
   }
   @Test(arguments: [true, false]) func aDownloadFromBeforeALockLeavesTheNewOneAlone(olderWorks: Bool) async throws { try await replaced(olderWorks) { a in a.lock(); await a.unlock(pin: "123456") } }
   @Test(arguments: [true, false]) func aDownloadFromBeforeAClearLeavesTheNewOneAlone(olderWorks: Bool) async throws { try await replaced(olderWorks) { a in a.store.clearCache(); #expect(a.store.cacheBytes == 0 && self.cached().isEmpty) } }
+  /// Stops the test if the read still waits after 10 seconds. A fault can start one more download, which nothing lets go.
+  func ended(_ read: Task<Data?, Never>) async throws -> Data? { var ended = false, data: Data?; Task { data = await read.value; ended = true }; try await wait { ended }; try #require(ended, "the read still waits"); return data }
   /// Piece 0 is asked for twice, with `interruption` in between. The older download ends while the newer one still runs.
   func replaced(_ olderWorks: Bool, _ interruption: (VaultModel) async -> Void) async throws {
     let a = await device(); let v = try await long(a, pieces: 3); let gate = Gate(); let data = Data("abcd".utf8)
     db.onRead = { if $0.hasSuffix(".0"), await !gate.wait() { throw CKError(.networkFailure) } }
     let older = Task { try? await a.store.piece(0, of: v) }; try await wait { gate.count == 1 && cached().count == 2 }; await interruption(a); #expect(a.store.loadedEnd(of: v) == 0)
-    let newer = Task { try await a.store.piece(0, of: v) }; try await wait { gate.count == 2 && cached().count == 2 }; #expect(gate.count == 2)
+    let newer = Task { try? await a.store.piece(0, of: v) }; try await wait { gate.count == 2 && cached().count == 2 }; #expect(gate.count == 2)
     gate.release(olderWorks); try await settle(); #expect(cached().count == 2 && a.store.loadedEnd(of: v) == 0 && gate.count == 1, "the older download changes nothing")
-    gate.release(); #expect(try await newer.value == data); #expect(cached().count == 3 && a.store.loadedEnd(of: v) == v.size); _ = await older.value
+    gate.release(); #expect(try await ended(newer) == data); #expect(cached().count == 3 && a.store.loadedEnd(of: v) == v.size); _ = try await ended(older)
     _ = try await a.store.piece(2, of: v); _ = try await a.store.piece(1, of: v); db.onRead = nil; await relock(a); db.offline = true; #expect(try await a.store.piece(0, of: v) == data, "the file on disk is the right one"); #expect(db.asked.isEmpty)
   }
   @Test func aNewLaunchDeletesWhatTheLastOneLeft() async throws {
