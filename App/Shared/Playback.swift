@@ -169,24 +169,24 @@ struct PlayerHost<Controls: View>: View {
     }
 #endif
 
-/// Shows how much is ready to play without a connection.
+/// How much of the file is ready, as a faint line. It goes away once the rest plays without a connection.
 struct LoadedBar: View {
     let item: Item
     let store: CloudStore
-    /// Only the line, without its text.
-    var isSlim = false
     @State private var loaded = 0.0
 
-    private var text: String { loaded >= 1 ? "Loaded to the end" : "Loaded to \(loaded.formatted(.percent.precision(.fractionLength(0))))" }
-
     var body: some View {
-        ProgressView(value: loaded) { if !isSlim { Text(text).font(.caption).monospacedDigit() } }
-            .accessibilityLabel(text)
-            .padding(.horizontal)
-            .padding(.top, isSlim ? 0 : nil)
+        Capsule().fill(.white.opacity(0.35))
+            .frame(height: 3)
+            .scaleEffect(x: loaded, anchor: .leading)
+            .opacity(loaded < 1 ? 1 : 0)
+            .animation(.default, value: loaded)
+            .accessibilityElement()
+            .accessibilityLabel("Loaded")
+            .accessibilityValue(loaded.formatted(.percent.precision(.fractionLength(0))))
             .task {
                 while !Task.isCancelled {
-                    loaded = item.size > 0 ? Double(store.loadedEnd(of: item)) / Double(item.size) : 1
+                    loaded = item.size > 0 ? min(Double(store.loadedEnd(of: item)) / Double(item.size), 1) : 1
                     try? await Task.sleep(for: .milliseconds(500))
                 }
             }

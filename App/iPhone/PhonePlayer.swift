@@ -123,8 +123,7 @@ private struct PlayerControls: View {
             .background(.linearGradient(colors: [.black.opacity(0.7), .clear], startPoint: .top, endPoint: .bottom))
             Spacer()
             VStack(spacing: 0) {
-                Scrubber(player: player, duration: duration, target: target, dragged: $dragged, seek: seek)
-                LoadedBar(item: item, store: model.store, isSlim: true)
+                Scrubber(loaded: LoadedBar(item: item, store: model.store), player: player, duration: duration, target: target, dragged: $dragged, seek: seek)
                 HStack(spacing: 16) {
                     Button("Back 30 seconds", systemImage: "gobackward.30") { skip(-30) }.keyboardShortcut(.leftArrow, modifiers: [])
                     Button(isPlaying ? "Pause" : "Play", systemImage: isPlaying ? "pause.fill" : "play.fill", action: playOrPause).keyboardShortcut(
@@ -195,6 +194,7 @@ private struct ControlStyle: ButtonStyle {
 
 /// Redraws with the time, so that the rest of the player doesn't have to.
 private struct Scrubber: View {
+    let loaded: LoadedBar
     let player: AVPlayer
     let duration: Double
     let target: Double?
@@ -217,6 +217,7 @@ private struct Scrubber: View {
                 if !isEditing, let dragged { seek(dragged) }
                 dragged = isEditing ? shown : nil
             }
+            .background { loaded }  // shows through the empty part of the track
             Text(total)
         }
         .font(.caption)

@@ -121,7 +121,7 @@ The iPhone app loses Add, New Folder, Rename, Export, Delete, and Recently Delet
 │ [Search]                       │      │                                  │
 │ Continue watching              │      │   ⟲30        (video)       30⟳   │
 │ [▶ 41 min left] [▶ 3 min left] │      │                                  │
-│ Folders and files              │      │ ━━━━●────────────  loaded 64%    │
+│ Folders and files              │      │ ━━━━●────────────────────────────  │
 │ [folder] [folder] [▶ 12:04]    │      │  ⟲30   ⏸   30⟳   60⟳   1.25×     │
 └────────────────────────────────┘      └──────────────────────────────────┘
 ```

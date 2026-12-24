@@ -46,7 +46,7 @@ Do the checks in this order. If streaming fails, stop there, because the player 
 
 ### Cache
 
-1. Pause a short video until the bar says **Loaded to the end**. Turn on airplane mode, and then play the rest.
+1. Open a short video and pause it. A faint line must grow, inside the position slider on the iPhone and below the picture on the Mac. When everything is loaded, the line must go away. Then turn on airplane mode, and then play the rest.
 2. Load part of a video, lock the vault, and unlock it. Open the video again. The loaded part must still be there.
 3. Pause a long video on the iPhone while it loads. The screen must stay on until loading stops.
 4. Play a long video over cellular data. Loading must stop about 896 MB ahead.
@@ -140,7 +140,7 @@ The vault has two levels of folders, such as Trips and then Japan. When you add 
 
 When you add a folder, the app skips hidden files, links, and packages, and tells you how many it skipped.
 
-While a video or recording is open, the app loads ahead even when playback is paused. The blue line near the controls shows how much is ready. When it is full, the rest plays without a connection. The Mac also shows this in words.
+While a video or recording is open, the app loads ahead even when playback is paused. A faint line shows how much is ready, inside the position slider on the iPhone and below the picture on the Mac. It goes away when the rest can play without a connection.
 
 The cache holds up to 10 GB, and up to 9 GB of it lies ahead. On cellular data, on a hotspot, or in Low Data Mode, the app loads at most 896 MB ahead. It always leaves at least 5 GB of the device free.
 
