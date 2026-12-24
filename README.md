@@ -17,7 +17,7 @@ You need Xcode 27, macOS 27, iOS 27, and a paid Apple Developer Program membersh
    ```
 
 3. Open `CloudVault.xcodeproj`.
-4. Under **Signing & Capabilities**, check that the iCloud container is selected and shows no error.
+4. Under **Signing & Capabilities**, check that the iCloud container is selected and shows no error. Don't choose a team there, because Xcode would write your team ID into a file that Git uploads.
 5. Choose **My Mac** or your iPhone, and then run the app.
 6. Choose a PIN. The app asks for your device passcode first.
 

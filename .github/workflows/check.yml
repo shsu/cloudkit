@@ -48,7 +48,7 @@ jobs:
       - name: List the errors
         if: failure()
         run: |
-          errors=$(grep -E '^[^ ].*(error|warning): |^(error|warning): ' build.log | sed "s|$GITHUB_WORKSPACE/||g" | sort -u | head -c 60000)
+          errors=$(grep -E '^[^ ].*(error|warning): |^(error|warning): ' build.log | sed "s|$GITHUB_WORKSPACE/||g" | sort -u | head -c 60000 || true) # an empty list must not hide the summary
           printf '```\n%s\n```\n' "$errors" >> "$GITHUB_STEP_SUMMARY"
           # One annotation holds them all, because GitHub keeps only 10 for each step.
           errors=${errors//'%'/%25}
