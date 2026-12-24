@@ -1,8 +1,18 @@
 import SwiftUI
 
 @main struct CloudVaultApp: App {
-    @State private var model = VaultModel()
-    @Environment(\.scenePhase) private var scenePhase
+    /// The only one, shared with the Mac's app delegate.
+    static let model = VaultModel()
+    private let model = Self.model
+    #if os(iOS)
+        @Environment(\.scenePhase) private var scenePhase
+        /// A sleeping phone stops uploads and loading.
+        private var staysAwake: Bool { model.activity != nil || (model.viewing != nil && model.isLoadingAhead) }
+    #else
+        @NSApplicationDelegateAdaptor private var lock: MacLock
+    #endif
+
+    init() { NetworkWatch.start(for: model.store) }
 
     var body: some Scene {
         WindowGroup {
@@ -10,33 +20,22 @@ import SwiftUI
                 #if os(iOS)
                     // Covers the app switcher picture. Locking follows once the app is in the background.
                     .overlay { if scenePhase != .active { Rectangle().fill(.background).ignoresSafeArea() } }
-                    .onChange(of: model.activity) { UIApplication.shared.isIdleTimerDisabled = model.activity != nil }  // a sleeping phone stops uploads
+                    .onChange(of: staysAwake) { UIApplication.shared.isIdleTimerDisabled = staysAwake }
                     .onChange(of: scenePhase) {
                         if scenePhase == .inactive { (model.preview, model.details) = (nil, nil) }
                         if scenePhase == .background { model.lock() }
                     }
                 #else
-                    .task { await lockWhenIdle() }
-                    .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)) { _ in model.lock() }
-                    .onReceive(DistributedNotificationCenter.default().publisher(for: Notification.Name("com.apple.screenIsLocked"))) { _ in model.lock() }
-                    .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in model.lock() }
+                    .background { VaultWindow(lock: lock) }
                 #endif
         }
         .commands {
+            #if os(macOS)
+                CommandGroup(replacing: .newItem) {}  // one window only
+            #endif
             CommandGroup(after: .appInfo) {
                 Button("Lock Vault") { model.lock() }.keyboardShortcut("l")
             }
         }
     }
-
-    #if os(macOS)
-        /// Locks after 5 minutes without keyboard or mouse use anywhere on the Mac.
-        private func lockWhenIdle() async {
-            guard let anyInput = CGEventType(rawValue: ~0) else { return }
-            while !Task.isCancelled {
-                if CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: anyInput) > 300 { model.lock() }
-                try? await Task.sleep(for: .seconds(10))
-            }
-        }
-    #endif
 }
