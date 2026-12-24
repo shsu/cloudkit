@@ -1,6 +1,7 @@
 @preconcurrency import CloudKit
 import CryptoKit
 import Foundation
+import Observation
 
 enum VaultError: LocalizedError {
     case damaged(String)
@@ -35,8 +36,8 @@ enum VaultError: LocalizedError {
     }
 }
 
-/// Reads and writes the user's private CloudKit database. On disk it keeps the IDs of unfinished uploads and an encrypted cache that a lock deletes.
-final class CloudStore {
+/// Reads and writes the user's private CloudKit database. On disk it keeps the IDs of unfinished uploads and an encrypted cache.
+@Observable final class CloudStore {
     private(set) var tree = Tree()
     private let database: CKDatabase
     private let zone = CKRecordZone(zoneName: "Items")
@@ -49,53 +50,81 @@ final class CloudStore {
     private let pieceSize: Int64
     // MARK: Cache state
 
+    private struct PieceID: Hashable {
+        let item: String
+        let index: Int
+    }
+
     private struct Cached {
+        /// Names the file, and tells this download from an earlier one of the same piece.
+        let number: Int
+        let size: Int
         let task: Task<URL, any Error>
         var used: Int
-        var arrived = false
+        /// The finished file. Nil while the piece is still loading.
+        var file: URL?
     }
 
     private let folder: URL
     /// How many pieces the cache holds, and how many of those may lie ahead. The rest is for skipping back.
     private let kept: Int, ahead: Int
-    private var cache: [String: Cached] = [:]
-    private var cacheFolder: OpenFiles?
-    /// Lives only in memory, so files left by a crash can't be read.
-    private var cacheKey = SymmetricKey(size: .bits256)
+    @ObservationIgnored private var cache: [PieceID: Cached] = [:]
+    /// The space that finished pieces use.
+    private(set) var cacheBytes: Int64 = 0
+    @ObservationIgnored private var cacheFolder: OpenFiles?
+    /// Lives only in memory, so files left by an earlier launch can't be read.
+    private let cacheKey = SymmetricKey(size: .bits256)
     /// The last pieces read, already decrypted, because a player asks for many small parts of the same piece.
-    private var recent: [(id: String, data: Data)] = []
-    private var lastRead: (item: Item, index: Int, ahead: Int)?
-    private var uses = 0
-    private var loading = 0
+    @ObservationIgnored private var recent: [(id: PieceID, data: Data)] = []
+    @ObservationIgnored private var lastRead: (item: Item, index: Int, ahead: Int)? { didSet { followLoading() } }
+    @ObservationIgnored private var uses = 0
+    @ObservationIgnored private var loading = 0 { didSet { followLoading() } }
+    /// Pieces of an open file are on their way. False while it waits for a connection or for space.
+    private(set) var isLoadingAhead = false
     private var isWaitingToRetry = false
     var retryDelay = Duration.seconds(5)
     /// About 15 minutes of waiting for each batch.
     var uploadTries = 20
+    /// Loads less ahead on cellular data, a personal hotspot, or in Low Data Mode.
+    var isMetered = false { didSet { readAhead() } }
+    /// Free space on the device, with what the system can clear. Loading ahead leaves 5 GB of it.
+    @ObservationIgnored var freeSpace: () -> Int64 = {
+        let values = try? URL.temporaryDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+        return values?.volumeAvailableCapacityForImportantUsage ?? .max
+    }
     var piecesKept: Int { cache.count }
     private var uploading: Set<String> = []
 
     init(
         database: CKDatabase = CKContainer.default().privateCloudDatabase, folder: URL = .temporaryDirectory.appending(path: "Vault"),
-        pieceSize: Int64 = 4 << 20, kept: Int = 256, ahead: Int = 224
-    ) {  // 1 GB kept, 896 MB of it ahead
+        pieceSize: Int64 = 4 << 20, kept: Int = 2560, ahead: Int = 2304
+    ) {  // 10 GB kept, 9 GB of it ahead
         self.database = database
         self.folder = folder
         self.pieceSize = pieceSize
         (self.kept, self.ahead) = (kept, ahead)
+        try? OpenFiles.removeLeftovers(in: folder)  // unreadable without their key
     }
 
-    /// Drops all names and records from memory. Work still in flight can no longer write into them.
+    /// Drops all names, records and decrypted data from memory, and stops loading. Work still in flight can no longer write into them.
+    /// Finished pieces stay, because they are encrypted and a piece never changes.
     func forget() {
         generation += 1
         (tree, records, token) = (Tree(), [:], nil)
-        for piece in cache.values { piece.task.cancel() }
-        (cache, recent, lastRead) = ([:], [], nil)
-        cacheFolder = nil  // deletes the files
-        cacheKey = SymmetricKey(size: .bits256)
+        (recent, lastRead) = ([], nil)
+        for (id, piece) in cache where piece.file == nil { discard(id) }
+    }
+
+    /// Deletes every cached piece. Loading ahead starts again with the next read.
+    func clearCache() {
+        (recent, lastRead) = ([], nil)
+        for id in cache.keys { discard(id) }
     }
 
     func refresh() async throws(VaultError) {
         let mine = generation
+        // Picked before the list is read. The list can miss an upload that was still running then.
+        let abandoned = Self.pendingUploads.filter { !uploading.contains($0.key) }
         do {
             var more = true
             while more {
@@ -110,10 +139,11 @@ final class CloudStore {
                 token = page.changeToken
                 more = page.moreComing
             }
-            await removeAbandonedUploads()
+            await remove(abandoned)
         } catch let error as CKError where error.code == .zoneNotFound || error.code == .userDeletedZone {
             guard mine == generation else { return }
             forget()
+            clearCache()  // the files that the pieces belong to are gone
             do {
                 _ = try await database.save(pieceZone)
                 _ = try await database.save(zone)
@@ -237,9 +267,9 @@ final class CloudStore {
     }
 
     /// Runs after a full refresh. A listed file did arrive, even if its confirmation got lost, so its pieces stay.
-    private func removeAbandonedUploads() async {
+    private func remove(_ abandoned: [String: Int]) async {
         let listed = tree  // a lock empties `tree` while this waits, which would make every file look abandoned
-        for (id, count) in Self.pendingUploads where !uploading.contains(id) {
+        for (id, count) in abandoned {
             if listed.items[id] == nil {
                 do { try await delete(pieceIDs(id, count: count)) } catch { continue }  // tried again at the next refresh
             }
@@ -323,6 +353,7 @@ final class CloudStore {
                     progress(Double(index + 1) / Double(count))
                 }
             } catch {
+                stopReadingAhead()
                 try? FileManager.default.removeItem(at: destination)
                 throw error
             }
@@ -339,93 +370,131 @@ final class CloudStore {
     /// How far into the file playback can go from here without a connection, in bytes.
     func loadedEnd(of item: Item) -> Int64 {
         guard let lastRead, lastRead.item.id == item.id, let count = try? pieces(of: item).count else { return 0 }
-        let missing = (lastRead.index..<count).first { cache["\(item.id).\($0)"]?.arrived != true } ?? count
+        let missing = (lastRead.index..<count).first { cache[PieceID(item: item.id, index: $0)]?.file == nil } ?? count
         return min(Int64(missing) * item.pieceSize, item.size)
     }
 
     /// One piece, while the ones after it load in the background, up to `limit` of them.
     func piece(_ index: Int, of item: Item, ahead limit: Int? = nil) async throws(VaultError) -> Data {
+        guard !tree.items.isEmpty else { throw VaultError(CancellationError()) }  // locked, and a preview can still ask before its screen goes away
         let pieces = try pieces(of: item)
         let mine = generation
-        let id = "\(item.id).\(index)"
-        for isLastTry in [false, true] {
-            let task = load(index, of: item, pieces)
-            lastRead = (item, index, min(limit ?? ahead, ahead))
+        let id = PieceID(item: item.id, index: index)
+        lastRead = (item, index, min(limit ?? ahead, ahead))
+        var failures = 0
+        while true {
+            if cache[id] == nil { makeRoom() }  // this piece loads even if there is none
+            let download = load(index, of: item, pieces)
             readAhead()
             do {
                 if let known = recent.first(where: { $0.id == id }) { return known.data }
-                let data = try await Self.open(try await task.value, with: cacheKey)
+                let data = try await Self.open(try await download.task.value, with: cacheKey)
                 guard mine == generation else { throw CancellationError() }
                 recent = recent.suffix(2) + [(id, data)]
                 return data
             } catch {
-                // Once more, so a short network drop doesn't end a long video.
-                if isLastTry || mine != generation { throw VaultError(error) }
-                forgetPiece(id)
+                // Once more, so a short network drop doesn't end a long video. Clear Cache cancels a download, and that isn't a failure.
+                if !(error is CancellationError) { failures += 1 }
+                if failures == 2 || mine != generation { throw VaultError(error) }
+                if cache[id]?.number == download.number { discard(id) }
             }
         }
-        throw .damaged(item.name)
     }
 
-    /// Runs again whenever a piece arrives. Four at a time, so a skip never waits behind a long queue.
+    /// Runs again whenever a download ends. Four at a time, so a skip never waits behind a long queue.
     private func readAhead() {
         guard !isWaitingToRetry, loading < 4, let (item, index, ahead) = lastRead, let pieces = try? pieces(of: item) else { return }
-        for next in index + 1..<max(index + 1, min(index + 1 + ahead, pieces.count)) where cache["\(item.id).\(next)"] == nil {
+        let end = min(index + 1 + (isMetered ? min(ahead, 224) : ahead), pieces.count)  // 896 MB
+        for next in index + 1..<max(index + 1, end) where cache[PieceID(item: item.id, index: next)] == nil {
+            guard makeRoom() else { return retryLater() }
             _ = load(next, of: item, pieces)
             if loading >= 4 { return }
         }
     }
 
-    private func load(_ index: Int, of item: Item, _ pieces: Pieces) -> Task<URL, any Error> {
-        let id = "\(item.id).\(index)"
+    private func load(_ index: Int, of item: Item, _ pieces: Pieces) -> Cached {
+        let id = PieceID(item: item.id, index: index)
         uses += 1
         if let known = cache[id] {
             cache[id]?.used = uses
-            return known.task
+            return known
         }
-        let mine = generation
+        let number = uses
+        let length = pieces.length(index)
         loading += 1
         let task = Task {
-            defer { loading -= 1 }
+            defer {
+                loading -= 1
+                readAhead()
+            }
             do {
-                let record = try await database.record(for: CKRecord.ID(recordName: id, zoneID: pieceZone.zoneID))
+                let record = try await database.record(for: CKRecord.ID(recordName: "\(item.id).\(index)", zoneID: pieceZone.zoneID))
                 guard let staged = (record["file"] as? CKAsset)?.fileURL else { throw VaultError.damaged(item.name) }
                 defer { try? FileManager.default.removeItem(at: staged) }
-                guard mine == generation else { throw CancellationError() }
-                if cacheFolder == nil { cacheFolder = try OpenFiles(in: folder) }
-                guard let file = cacheFolder?.folder.appending(path: "\(id).piece") else { throw CancellationError() }
-                try await Self.seal(staged, to: file, length: pieces.length(index), with: cacheKey, name: item.name)
-                guard mine == generation, cache[id] != nil else {
+                guard cache[id]?.number == number else { throw CancellationError() }
+                // The system can empty the temporary folder of an app that runs for days.
+                if !FileManager.default.fileExists(atPath: cacheFolder?.folder.path ?? "") { cacheFolder = try OpenFiles(in: folder) }
+                guard let file = cacheFolder?.folder.appending(path: "\(number).piece") else { throw CancellationError() }
+                do {
+                    try await Self.seal(staged, to: file, length: length, with: cacheKey, name: item.name)
+                    guard cache[id]?.number == number else { throw CancellationError() }
+                } catch {
                     try? FileManager.default.removeItem(at: file)
-                    throw CancellationError()
+                    throw error
                 }
-                cache[id]?.arrived = true
-                Task { readAhead() }  // after `loading` has gone down
+                cache[id]?.file = file
+                cacheBytes += Int64(length)
                 return file
             } catch {
-                if mine == generation {
-                    forgetPiece(id)
-                    retryLater()
-                }
+                // A lock or Clear Cache may have dropped this download, and a newer one may have taken its place.
+                guard cache[id]?.number == number else { throw CancellationError() }
+                discard(id)
+                retryLater()
                 throw error
             }
         }
-        cache[id] = Cached(task: task, used: uses)
-        if cache.count > kept {
-            // The piece unused for longest, unless it was loaded ahead and is about to play.
-            let soon = lastRead.map { read in Set((read.index...read.index + read.ahead).map { "\(read.item.id).\($0)" }) } ?? []
-            let old = cache.filter { !soon.contains($0.key) && $0.key != id }.min { $0.value.used < $1.value.used }
-            if let old { forgetPiece(old.key) }
+        let download = Cached(number: number, size: length, task: task, used: uses)
+        cache[id] = download
+        if cache.count > kept { evict() }
+        return download
+    }
+
+    /// Evicts until 5 GB are free. False if that isn't possible.
+    @discardableResult private func makeRoom() -> Bool {
+        var free = freeSpace()
+        while free < 5 << 30 {
+            guard let size = evict() else { return false }
+            free += Int64(size)
         }
-        return task
+        return true
     }
 
-    private func forgetPiece(_ id: String) {
-        cache[id] = nil
-        if let file = cacheFolder?.folder.appending(path: "\(id).piece") { try? FileManager.default.removeItem(at: file) }
+    /// Deletes the piece unused for longest and returns its size. Leaves pieces that are about to play or still loading.
+    @discardableResult private func evict() -> Int? {
+        let (item, first, ahead) = lastRead.map { ($0.item.id, $0.index, $0.ahead) } ?? ("", 0, 0)
+        let old = cache.lazy.filter { id, piece in
+            piece.file != nil && !(first <= id.index && id.index <= first + ahead && id.item == item)
+        }.min { $0.value.used < $1.value.used }
+        guard let old else { return nil }
+        discard(old.key)
+        return old.value.size
     }
 
-    /// Keeps loading after a network drop, even when the player is paused and asks for nothing.
+    /// Takes a piece out of the cache. A download that still runs notices, and deletes its own file.
+    private func discard(_ id: PieceID) {
+        guard let piece = cache.removeValue(forKey: id) else { return }
+        piece.task.cancel()
+        guard let file = piece.file else { return }
+        cacheBytes -= Int64(piece.size)
+        try? FileManager.default.removeItem(at: file)
+    }
+
+    private func followLoading() {
+        let isLoading = lastRead != nil && loading > 0
+        if isLoading != isLoadingAhead { isLoadingAhead = isLoading }
+    }
+
+    /// Keeps loading after a network drop or low space, even when the player is paused and asks for nothing.
     private func retryLater() {
         guard !isWaitingToRetry else { return }
         isWaitingToRetry = true
@@ -473,9 +542,10 @@ final class CloudStore {
     /// Changes a copy, so a failed save leaves the kept record as the server last sent it.
     private func change(_ id: String, _ edit: (CKRecord) -> Void) async throws(VaultError) {
         guard let record = records[id]?.copy() as? CKRecord else { throw .changedElsewhere }
+        let mine = generation
         edit(record)
         do { try await save(record) } catch {
-            if case .changedElsewhere = error { try await refresh() }
+            if case .changedElsewhere = error, mine == generation { try await refresh() }
             throw error
         }
     }

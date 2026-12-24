@@ -7,7 +7,7 @@ import Testing
   let db = CKDatabase(); let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
   init() { DeviceAuth.ok = true; PinStore.lock = nil; PinStore.broken = false; UserDefaults.standard.removeObject(forKey: "pendingUploads"); UserDefaults.standard.removeObject(forKey: "positions") }
   func src(_ n: String, _ t: String) throws -> URL { let d = dir.appending(path: "src"); try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true); let u = d.appending(path: n); try Data(t.utf8).write(to: u); return u }
-  func device(_ n: String = "a") async -> VaultModel { PinStore.lock = nil; let m = VaultModel(store: CloudStore(database: db, folder: dir.appending(path: "cache"), pieceSize: 4, kept: 64, ahead: 32), folder: dir.appending(path: n)); await m.setPIN("123456"); return m }
+  func device(_ n: String = "a") async -> VaultModel { PinStore.lock = nil; let m = VaultModel(store: CloudStore(database: db, folder: dir.appending(path: "cache/\(n)"), pieceSize: 4, kept: 64, ahead: 32), folder: dir.appending(path: n)); await m.setPIN("123456"); return m }
   func files(_ n: String = "a") -> [String] { (FileManager.default.enumerator(atPath: dir.appending(path: n).path)?.allObjects as? [String] ?? []).filter { $0.hasSuffix(".txt") } }
   func top(_ m: VaultModel) -> [String] { m.tree.children(of: Tree.root).map(\.name) }
   func get(_ m: VaultModel, _ n: String) throws -> Item { try #require(m.tree.items.values.first { $0.name == n }) }
@@ -104,16 +104,17 @@ import Testing
     db.offline = false; for _ in 0..<200 where a.store.loadedEnd(of: v) < v.size { try await Task.sleep(for: .milliseconds(10)) }
     #expect(a.store.loadedEnd(of: v) == v.size)
   }
-  @Test func cacheOnDiskIsUnreadableAndGoneAfterLock() async throws {
+  @Test func cacheOnDiskStaysUnreadableThroughALock() async throws {
     let a = await device(); let v = try await long(a, pieces: 100); _ = try await a.store.piece(0, of: v); try await wait { loaded(a, v, through: 32) }; try await settle()
     #expect(cached().count == 33); #expect(try cached().allSatisfy { try !Data(contentsOf: $0).contains(Data("abcd".utf8)) })
     for i in 0..<100 { _ = try await a.store.piece(i, of: v); #expect(cached().count <= 65) }
-    db.delay = .milliseconds(20); let t = Task { try? await a.store.piece(0, of: v) }; try await Task.sleep(for: .milliseconds(5)); a.lock(); _ = await t.value; try await settle(); #expect(cached().isEmpty)
+    db.delay = .milliseconds(20); let t = Task { try? await a.store.piece(0, of: v) }; try await Task.sleep(for: .milliseconds(5)); a.lock(); _ = await t.value; try await settle()
+    #expect(!cached().isEmpty && cached().count <= 65); #expect(try cached().allSatisfy { try !Data(contentsOf: $0).contains(Data("abcd".utf8)) })
   }
   @Test func closingOrLockingStopsReadingAhead() async throws {
     let a = await device(); let v = try await long(a, pieces: 100); db.delay = .milliseconds(10)
     _ = try await a.store.piece(0, of: v); a.store.stopReadingAhead(); try await settle(); #expect(db.asked.count <= 9)
-    db.asked = []; _ = try await a.store.piece(50, of: v); a.lock(); try await settle(); #expect(db.asked.count <= 9 && a.store.piecesKept == 0)
+    db.asked = []; _ = try await a.store.piece(50, of: v); a.lock(); try await settle(); #expect(db.asked.count <= 9 && a.store.piecesKept == cached().count, "a lock keeps only finished pieces")
   }
   @Test func oneFailedReadDoesNotStopPlayback() async throws {
     let a = await device(); let v = try await long(a, pieces: 10); db.failReads = ["\(v.id).0", "\(v.id).3"]
@@ -152,7 +153,7 @@ import Testing
   @Test func bigFileInPiecesRoundTrips() async throws {
     let a = await device(); let text = String((0..<103).map { Character(UnicodeScalar(65 + $0 % 26)!) }); await a.add([try src("x.txt", text)], to: "")
     #expect(db.count("Pieces") == 26 && pending == 0); await a.show(try get(a, "x.txt")); #expect(try String(contentsOf: #require(a.preview), encoding: .utf8) == text)
-    let i = try get(a, "x.txt"); a.lock(); await a.unlock(pin: "123456"); db.asked = []; _ = try await a.store.piece(20, of: i); try await wait { loaded(a, i, through: 25) }; try await Task.sleep(for: .milliseconds(50)); #expect(Set(db.asked) == Set((20..<26).map { "\(i.id).\($0)" }), "a skip loads from there on, nothing before")
+    let i = try get(a, "x.txt"); a.lock(); await a.unlock(pin: "123456"); let b = await device("b"); db.asked = []; _ = try await b.store.piece(20, of: i); try await wait { loaded(b, i, through: 25) }; try await Task.sleep(for: .milliseconds(50)); #expect(Set(db.asked) == Set((20..<26).map { "\(i.id).\($0)" }), "a skip loads from there on, nothing before")
     await a.moveToTrash(i); await a.deleteForever(i); #expect(db.count("Pieces") == 0 && db.count("Items") == 0)
   }
   @Test func failedUploadIsNotListedAndIsCleanedUp() async throws {

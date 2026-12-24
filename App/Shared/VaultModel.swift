@@ -14,6 +14,11 @@ import Observation
     var details: Item?
     private(set) var thumbnails: [String: Data] = [:]
 
+    /// Holds off the idle lock. Previews don't count.
+    private(set) var isPlaying = false
+    /// When playback last paused or ended.
+    private(set) var lastPlayed: Date?
+
     /// Set while something plays. Locking calls it directly, because a hidden screen may not update right away.
     @ObservationIgnored var stopPlayback: (() -> Void)?
     @ObservationIgnored let store: CloudStore
@@ -75,7 +80,8 @@ import Observation
         phase = .locked
         stopPlayback?()
         stopPlayback = nil
-        (preview, message, viewing, details) = (nil, nil, nil, nil)
+        playing(false)
+        (preview, message, viewing, details, activity) = (nil, nil, nil, nil, nil)
         (thumbnails, wantedThumbnails) = ([:], [])
         openFiles = nil  // deletes the readable copies
         store.forget()
@@ -169,7 +175,21 @@ import Observation
         await work("Deleting…") { () async throws(VaultError) in try await store.deleteForever(item.id) }
     }
 
+    // MARK: Cache
+
+    var cacheBytes: Int64 { store.cacheBytes }
+    var isLoadingAhead: Bool { store.isLoadingAhead }
+
+    func clearCache() { store.clearCache() }
+
     // MARK: Resume
+
+    /// The player calls this when it starts, pauses, ends or closes. A late call after a lock changes nothing.
+    func playing(_ isPlaying: Bool) {
+        guard isPlaying != self.isPlaying, !isPlaying || phase == .unlocked else { return }
+        self.isPlaying = isPlaying
+        if !isPlaying { lastPlayed = .now }
+    }
 
     /// Seconds by record ID, on this device only. The IDs are random, so they give nothing away while the vault is locked.
     private var positions: [String: Double] {
@@ -269,7 +289,7 @@ import Observation
         let mine = session
         activity = label
         do { try await body() } catch { if mine == session { message = error.localizedDescription } }
-        activity = nil
-        if mine == session { tree = store.tree }
+        guard mine == session else { return }
+        (activity, tree) = (nil, store.tree)
     }
 }
