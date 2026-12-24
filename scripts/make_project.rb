@@ -13,7 +13,13 @@ p.frameworks_group.remove_from_project
 cfg = p.new_file('Config.xcconfig')
 app = p.new_group('App', 'App')
 core = p.new_group('Core', 'Core/Sources/Core')
-Dir['App/*.swift'].sort.each { |f| t.add_file_references([app.new_file(File.basename(f))]) }
+# Xcode compiles a filtered file only for the platforms it names. The filter 'ios' includes the simulator.
+{ 'Shared' => nil, 'Mac' => %w[macos], 'iPhone' => %w[ios] }.each do |folder, platforms|
+  group = app.new_group(folder, folder)
+  Dir["App/#{folder}/*.swift"].sort.each do |f|
+    t.add_file_references([group.new_file(File.basename(f))]) { |build_file| build_file.platform_filters = platforms if platforms }
+  end
+end
 %w[iOS.entitlements macOS.entitlements].each { |f| app.new_file(f) }
 Dir['Core/Sources/Core/*.swift'].sort.each { |f| t.add_file_references([core.new_file(File.basename(f))]) }
 t.build_configurations.each do |c|
