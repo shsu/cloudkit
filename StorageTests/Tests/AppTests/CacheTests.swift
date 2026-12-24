@@ -1,5 +1,6 @@
 import CloudKit
 import Foundation
+import Observation
 import Testing
 @testable import App
 
@@ -105,5 +106,66 @@ extension T {
   @Test func aFailedExportStopsReadingAhead() async throws {
     let a = await device(); let v = try await long(a, pieces: 60); a.store.retryDelay = .milliseconds(1); db.failReads = ["\(v.id).0"]; db.onRead = { [db] in if $0.hasSuffix(".0") { db.failReads.insert($0) } }
     await #expect(throws: VaultError.self) { try await a.store.download(v, to: self.dir.appending(path: "copy")) }; try await settle(); let asked = db.asked.count; try await settle(); #expect(asked <= 9 && db.asked.count == asked)
+  }
+
+  /// Interrupts reads at any point, also while a file is being written, and then compares the count, the space and the files.
+  @Test func interruptionsAtAnyPointLeaveTheCacheInOrder() async throws {
+    let a = await device(); let v = try await long(a, pieces: 40); a.store.retryDelay = .milliseconds(1)
+    for round in 0..<300 {
+      if round % 3 == 0 { db.failReads = ["\(v.id).\(round % 40)"] }
+      let reads = [round % 40, (round * 7) % 40].map { i in Task { if let data = try? await a.store.piece(i, of: v) { #expect(data == Data("abcd".utf8)) } } }
+      try await Task.sleep(for: .microseconds(round * 37 % 1500)); if round % 2 == 0 { a.clearCache() } else { a.lock(); await a.unlock(pin: "123456") }
+      if round % 5 == 0 { for read in reads { await read.value } }
+    }
+    db.failReads = []; for i in 0..<40 { #expect(try await a.store.piece(i, of: v) == Data("abcd".utf8)) }; try await wait { !a.isLoadingAhead }; try await settle()
+    #expect(cached().count == a.store.piecesKept && a.cacheBytes == Int64(cached().count) * 4); a.clearCache(); try await settle(); #expect(cached().isEmpty && a.cacheBytes == 0)
+  }
+
+  // MARK: Size, space and network
+
+  func store(kept: Int, ahead: Int, _ n: String = "a") async -> VaultModel { let m = VaultModel(store: CloudStore(database: db, folder: dir.appending(path: "cache/\(n)"), pieceSize: 4, kept: kept, ahead: ahead), folder: dir.appending(path: n)); await m.setPIN("123456"); return m }
+
+  @Test func theDefaultCacheHolds2560PiecesWith2304Ahead() async throws {
+    let a = await device(); let v = try await long(a, pieces: 2700); let b = VaultModel(store: CloudStore(database: db, folder: dir.appending(path: "cache/b"), pieceSize: 4), folder: dir.appending(path: "b")); await b.unlock(pin: "123456")
+    b.store.freeSpace = { .max }; _ = try await b.store.piece(0, of: v); try await wait { !b.store.isLoadingAhead }; #expect(loaded(b, v, through: 2304) && !loaded(b, v, through: 2305) && b.store.piecesKept == 2305)
+    for i in stride(from: 5, to: 400, by: 5) { _ = try await b.store.piece(i, of: v); #expect(b.store.piecesKept <= 2560) }; try await wait { b.store.loadedEnd(of: v) == v.size }
+    #expect(b.store.piecesKept == 2560 && db.asked.count == 2700); db.asked = []; _ = try await b.store.piece(395, of: v); _ = try await b.store.piece(0, of: v); #expect(db.asked.contains("\(v.id).0") && !db.asked.contains("\(v.id).395"), "the oldest went first")
+  }
+  @Test func aMeteredConnectionStopsAt224PiecesUntilWiFiReturns() async throws {
+    let a = await store(kept: 300, ahead: 256); let v = try await long(a, pieces: 290); a.store.isMetered = true; _ = try await a.store.piece(0, of: v); try await wait { loaded(a, v, through: 224) }; try await settle()
+    #expect(a.store.piecesKept == 225 && !a.isLoadingAhead); a.store.isMetered = false; #expect(a.isLoadingAhead); try await wait { loaded(a, v, through: 256) }; try await settle(); #expect(a.store.piecesKept == 257)
+  }
+  /// `room` is what the cache may use before the device has less than 5 GB left.
+  @Test func lowSpaceEvictsThenStopsAndContinuesWhenSpaceIsBack() async throws {
+    let a = await device(); let old = try await long(a, pieces: 10); await a.add([try src("w.mp4", String(repeating: "abcd", count: 30))], to: ""); let v = try get(a, "w.mp4"); a.store.retryDelay = .milliseconds(50)
+    var room: Int64 = 48, checks = 0; a.store.freeSpace = { checks += 1; return 5 << 30 + room - a.store.cacheBytes }
+    for i in 0..<10 { _ = try await a.store.piece(i, of: old) }; #expect(a.store.piecesKept == 10); _ = try await a.store.piece(0, of: v); try await wait { a.store.loadedEnd(of: v) >= 48 && !a.isLoadingAhead }
+    try await settle(); let held = a.store.piecesKept; #expect((12...16).contains(held), "\(held) pieces, and at most the 4 that were on their way go over"); #expect(a.store.loadedEnd(of: v) == Int64(held) * 4, "all of the other video went first")
+    checks = 0; try await settle(); #expect(checks <= 4 && a.store.piecesKept == held && !a.isLoadingAhead, "it waits between checks")
+    room = 0; for i in 0..<30 { #expect(try await a.store.piece(i, of: v) == Data("abcd".utf8)) }; #expect(a.store.piecesKept <= 5, "only what is about to play or still on its way")
+    _ = try await a.store.piece(0, of: v); try await settle(); #expect(a.store.loadedEnd(of: v) < v.size); room = 1 << 20; try await wait { a.store.loadedEnd(of: v) == v.size }; #expect(a.store.loadedEnd(of: v) == v.size, "nothing asked for a piece")
+    a.store.stopReadingAhead(); room = 0; checks = 0; try await settle(); #expect(checks == 0, "a closed video checks nothing")
+  }
+
+  // MARK: Model
+
+  /// What a screen sees, through observation alone.
+  @Test func theModelFollowsTheCache() async throws {
+    let a = await device(); let v = try await long(a, pieces: 20); var changes = 0
+    func watch() { withObservationTracking { _ = (a.cacheBytes, a.isLoadingAhead) } onChange: { MainActor.assumeIsolated { changes += 1 } } }
+    #expect(a.cacheBytes == 0 && !a.isLoadingAhead); watch(); _ = try await a.store.piece(0, of: v); #expect(changes == 1 && a.isLoadingAhead && a.cacheBytes > 0)
+    try await wait { !a.isLoadingAhead }; #expect(a.cacheBytes == v.size && !a.isLoadingAhead); a.lock(); #expect(a.cacheBytes == v.size); watch(); a.clearCache(); #expect(changes == 2 && a.cacheBytes == 0)
+    await a.unlock(pin: "123456"); db.delay = .milliseconds(20); let t = Task { try? await a.store.piece(0, of: v) }; try await wait { a.isLoadingAhead }; a.lock(); #expect(!a.isLoadingAhead); _ = await t.value
+  }
+  @Test func playingHoldsUntilItStopsOrTheVaultLocks() async throws {
+    let a = await device(); #expect(!a.isPlaying && a.lastPlayed == nil); a.playing(false); #expect(a.lastPlayed == nil, "nothing has played")
+    a.playing(true); #expect(a.isPlaying); let before = Date.now; a.playing(false); let stopped = try #require(a.lastPlayed); #expect(!a.isPlaying && stopped >= before); a.playing(false); #expect(a.lastPlayed == stopped, "closing a paused video isn't playback")
+    a.playing(true); a.lock(); #expect(!a.isPlaying); a.playing(true); #expect(!a.isPlaying, "a late call from the player"); await a.unlock(pin: "123456"); #expect(!a.isPlaying)
+  }
+  @Test func aLockClearsTheActivityAndOldWorkLeavesTheNextOneAlone() async throws {
+    let a = await device(); await a.add([try src("x.txt", "hello")], to: ""); let x = try get(a, "x.txt"); let gate = Gate(); db.onRead = { _ in _ = await gate.wait() }
+    let old = Task { await a.show(x) }; try await wait { a.activity?.contains("x.txt") == true && gate.count > 0 }; a.lock(); #expect(a.activity == nil); await a.unlock(pin: "123456")
+    db.onSave = { _ in _ = await gate.wait() }; let held = gate.count; let new = Task { await a.addFolder(named: "d", in: "") }; try await wait { gate.count == held + 1 }; for _ in 0..<held { gate.release() }
+    await old.value; #expect(a.activity == "Creating folder…"); gate.release(); await new.value; #expect(a.activity == nil && a.preview == nil && top(a) == ["d", "x.txt"])
   }
 }
