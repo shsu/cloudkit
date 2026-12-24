@@ -96,6 +96,8 @@ final class CloudStore {
 
     func refresh() async throws(VaultError) {
         let mine = generation
+        // Picked before the list is read. The list can miss an upload that was still running then.
+        let abandoned = Self.pendingUploads.filter { !uploading.contains($0.key) }
         do {
             var more = true
             while more {
@@ -110,7 +112,7 @@ final class CloudStore {
                 token = page.changeToken
                 more = page.moreComing
             }
-            await removeAbandonedUploads()
+            await remove(abandoned)
         } catch let error as CKError where error.code == .zoneNotFound || error.code == .userDeletedZone {
             guard mine == generation else { return }
             forget()
@@ -237,9 +239,9 @@ final class CloudStore {
     }
 
     /// Runs after a full refresh. A listed file did arrive, even if its confirmation got lost, so its pieces stay.
-    private func removeAbandonedUploads() async {
+    private func remove(_ abandoned: [String: Int]) async {
         let listed = tree  // a lock empties `tree` while this waits, which would make every file look abandoned
-        for (id, count) in Self.pendingUploads where !uploading.contains(id) {
+        for (id, count) in abandoned {
             if listed.items[id] == nil {
                 do { try await delete(pieceIDs(id, count: count)) } catch { continue }  // tried again at the next refresh
             }
@@ -473,9 +475,10 @@ final class CloudStore {
     /// Changes a copy, so a failed save leaves the kept record as the server last sent it.
     private func change(_ id: String, _ edit: (CKRecord) -> Void) async throws(VaultError) {
         guard let record = records[id]?.copy() as? CKRecord else { throw .changedElsewhere }
+        let mine = generation
         edit(record)
         do { try await save(record) } catch {
-            if case .changedElsewhere = error { try await refresh() }
+            if case .changedElsewhere = error, mine == generation { try await refresh() }
             throw error
         }
     }
