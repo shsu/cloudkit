@@ -75,10 +75,13 @@ import Testing
   }
   func long(_ m: VaultModel, pieces: Int) async throws -> Item { await m.add([try src("v.mp4", String(repeating: "abcd", count: pieces))], to: ""); return try get(m, "v.mp4") }
   func settle() async throws { try await Task.sleep(for: .milliseconds(150)) }
+  /// Gives up after 10 seconds, and then the test's own check fails.
+  func wait(until done: () -> Bool) async throws { let end = ContinuousClock.now + .seconds(10); while !done(), .now < end { try await Task.sleep(for: .milliseconds(5)) } }
+  func loaded(_ m: VaultModel, _ v: Item, through piece: Int64) -> Bool { m.store.loadedEnd(of: v) >= min((piece + 1) * v.pieceSize, v.size) }
   @Test func readsAheadToALimitFourAtATime() async throws {
-    let a = await device(); let v = try await long(a, pieces: 100); db.delay = .milliseconds(2); _ = try await a.store.piece(0, of: v); try await settle()
+    let a = await device(); let v = try await long(a, pieces: 100); db.delay = .milliseconds(2); _ = try await a.store.piece(0, of: v); try await wait { loaded(a, v, through: 32) }; try await settle()
     #expect(Set(db.asked) == Set((0...32).map { "\(v.id).\($0)" })); #expect(db.busiest <= 5)
-    db.asked = []; _ = try await a.store.piece(1, of: v); try await settle(); #expect(db.asked == ["\(v.id).33"], "each piece read lets one more load")
+    db.asked = []; _ = try await a.store.piece(1, of: v); try await wait { loaded(a, v, through: 33) }; try await settle(); #expect(db.asked == ["\(v.id).33"], "each piece read lets one more load")
   }
   @Test func keepsWhatWasJustWatched() async throws {
     let a = await device(); let v = try await long(a, pieces: 100); for i in 0..<40 { _ = try await a.store.piece(i, of: v) }; try await settle()
@@ -92,7 +95,7 @@ import Testing
   func cached() -> [URL] { (FileManager.default.enumerator(at: dir.appending(path: "cache"), includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? []).filter { $0.pathExtension == "piece" } }
   @Test func waitingLoadsTheRestAndThenNeedsNoConnection() async throws {
     let a = await device(); let v = try await long(a, pieces: 30); _ = try await a.store.piece(0, of: v); #expect(a.store.loadedEnd(of: v) < v.size)
-    try await settle(); #expect(a.store.loadedEnd(of: v) == v.size); db.asked = []
+    try await wait { a.store.loadedEnd(of: v) == v.size }; #expect(a.store.loadedEnd(of: v) == v.size); db.asked = []
     for i in 0..<30 { #expect(try await a.store.piece(i, of: v) == Data("abcd".utf8)) }; #expect(db.asked.isEmpty)
   }
   @Test func waitingRecoversFromANetworkDrop() async throws {
@@ -102,7 +105,7 @@ import Testing
     #expect(a.store.loadedEnd(of: v) == v.size)
   }
   @Test func cacheOnDiskIsUnreadableAndGoneAfterLock() async throws {
-    let a = await device(); let v = try await long(a, pieces: 100); _ = try await a.store.piece(0, of: v); try await settle()
+    let a = await device(); let v = try await long(a, pieces: 100); _ = try await a.store.piece(0, of: v); try await wait { loaded(a, v, through: 32) }; try await settle()
     #expect(cached().count == 33); #expect(try cached().allSatisfy { try !Data(contentsOf: $0).contains(Data("abcd".utf8)) })
     for i in 0..<100 { _ = try await a.store.piece(i, of: v); #expect(cached().count <= 65) }
     db.delay = .milliseconds(20); let t = Task { try? await a.store.piece(0, of: v) }; try await Task.sleep(for: .milliseconds(5)); a.lock(); _ = await t.value; try await settle(); #expect(cached().isEmpty)
@@ -141,15 +144,15 @@ import Testing
     let a = await device(); await a.add([try src("v.mp4", "abcd")], to: ""); a.details = try get(a, "v.mp4"); a.lock(); #expect(a.details == nil)
   }
   @Test func aPreviewLoadsOnlyALittleAhead() async throws {
-    let a = await device(); let v = try await long(a, pieces: 100); _ = try await a.store.piece(50, of: v, ahead: 4); try await settle()
+    let a = await device(); let v = try await long(a, pieces: 100); _ = try await a.store.piece(50, of: v, ahead: 4); try await wait { loaded(a, v, through: 54) }; try await settle()
     #expect(Set(db.asked) == Set((50...54).map { "\(v.id).\($0)" }))
-    db.asked = []; _ = try await a.store.piece(0, of: v); try await settle(); #expect(db.asked.count == 33, "opening it afterwards loads fully again")
+    db.asked = []; _ = try await a.store.piece(0, of: v); try await wait { loaded(a, v, through: 32) }; try await settle(); #expect(db.asked.count == 33, "opening it afterwards loads fully again")
   }
   var pending: Int { (UserDefaults.standard.dictionary(forKey: "pendingUploads") ?? [:]).count }
   @Test func bigFileInPiecesRoundTrips() async throws {
     let a = await device(); let text = String((0..<103).map { Character(UnicodeScalar(65 + $0 % 26)!) }); await a.add([try src("x.txt", text)], to: "")
     #expect(db.count("Pieces") == 26 && pending == 0); await a.show(try get(a, "x.txt")); #expect(try String(contentsOf: #require(a.preview), encoding: .utf8) == text)
-    let i = try get(a, "x.txt"); a.lock(); await a.unlock(pin: "123456"); db.asked = []; _ = try await a.store.piece(20, of: i); try await Task.sleep(for: .milliseconds(50)); #expect(Set(db.asked) == Set((20..<26).map { "\(i.id).\($0)" }), "a skip loads from there on, nothing before")
+    let i = try get(a, "x.txt"); a.lock(); await a.unlock(pin: "123456"); db.asked = []; _ = try await a.store.piece(20, of: i); try await wait { loaded(a, i, through: 25) }; try await Task.sleep(for: .milliseconds(50)); #expect(Set(db.asked) == Set((20..<26).map { "\(i.id).\($0)" }), "a skip loads from there on, nothing before")
     await a.moveToTrash(i); await a.deleteForever(i); #expect(db.count("Pieces") == 0 && db.count("Items") == 0)
   }
   @Test func failedUploadIsNotListedAndIsCleanedUp() async throws {
