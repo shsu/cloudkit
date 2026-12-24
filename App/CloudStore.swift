@@ -1,0 +1,437 @@
+@preconcurrency import CloudKit
+import CryptoKit
+import Foundation
+
+enum VaultError: LocalizedError {
+    case damaged(String), changedElsewhere, cloud(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .damaged(let name): "“\(name)” didn’t download completely. Try again."
+        case .changedElsewhere: "This item was changed on another device. The list is now up to date, so try again."
+        case .cloud(let message): message
+        }
+    }
+
+    init(_ error: any Error) {
+        if let error = error as? VaultError { self = error; return }
+        guard let code = (error as? CKError)?.code else { self = .cloud(error.localizedDescription); return }
+        self = switch code {
+        case .serverRecordChanged, .unknownItem: .changedElsewhere
+        case .notAuthenticated: .cloud("Sign in to iCloud in Settings, and allow this app to use iCloud.")
+        case .quotaExceeded: .cloud("Your iCloud storage is full.")
+        case .networkUnavailable, .networkFailure: .cloud("iCloud can’t be reached. Check your connection.")
+        default: .cloud(error.localizedDescription)
+        }
+    }
+}
+
+/// Reads and writes the user's private CloudKit database. On disk it keeps the IDs of unfinished uploads and an encrypted cache that a lock deletes.
+final class CloudStore {
+    private(set) var tree = Tree()
+    private let database: CKDatabase
+    private let zone = CKRecordZone(zoneName: "Items")
+    private var records: [String: CKRecord] = [:]
+    private var token: CKServerChangeToken?
+    private var generation = 0
+
+    /// File contents sit in their own zone, so listing the vault never has to walk through them.
+    private let pieceZone = CKRecordZone(zoneName: "Pieces")
+    private let pieceSize: Int64
+    // MARK: Cache state
+
+    private struct Cached {
+        let task: Task<URL, any Error>
+        var used: Int
+        var arrived = false
+    }
+
+    private let folder: URL
+    /// How many pieces the cache holds, and how many of those may lie ahead. The rest is for skipping back.
+    private let kept: Int, ahead: Int
+    private var cache: [String: Cached] = [:]
+    private var cacheFolder: OpenFiles?
+    /// Lives only in memory, so files left by a crash can't be read.
+    private var cacheKey = SymmetricKey(size: .bits256)
+    /// The last pieces read, already decrypted, because a player asks for many small parts of the same piece.
+    private var recent: [(id: String, data: Data)] = []
+    private var lastRead: (item: Item, index: Int, ahead: Int)?
+    private var uses = 0
+    private var loading = 0
+    private var isWaitingToRetry = false
+    var retryDelay = Duration.seconds(5)
+    var piecesKept: Int { cache.count }
+    private var uploading: Set<String> = []
+
+    init(database: CKDatabase = CKContainer.default().privateCloudDatabase, folder: URL = .temporaryDirectory.appending(path: "Vault"),
+         pieceSize: Int64 = 4 << 20, kept: Int = 256, ahead: Int = 224) { // 1 GB kept, 896 MB of it ahead
+        self.database = database
+        self.folder = folder
+        self.pieceSize = pieceSize
+        (self.kept, self.ahead) = (kept, ahead)
+    }
+
+    /// Drops all names and records from memory. Work still in flight can no longer write into them.
+    func forget() {
+        generation += 1
+        (tree, records, token) = (Tree(), [:], nil)
+        for piece in cache.values { piece.task.cancel() }
+        (cache, recent, lastRead) = ([:], [], nil)
+        cacheFolder = nil // deletes the files
+        cacheKey = SymmetricKey(size: .bits256)
+    }
+
+    func refresh() async throws(VaultError) {
+        let mine = generation
+        do {
+            var more = true
+            while more {
+                let since = token
+                let page = try await database.recordZoneChanges(
+                    inZoneWith: zone.zoneID, since: since, desiredKeys: ["name", "parent", "isFolder", "size", "pieceSize", "trashed", "info"], resultsLimit: nil)
+                // A lock, or a refresh that ran alongside this one, makes this page out of date.
+                guard mine == generation, since == token else { return }
+                for result in page.modificationResultsByID.values { keep(try result.get().record) }
+                for deletion in page.deletions { drop(deletion.recordID.recordName) }
+                token = page.changeToken
+                more = page.moreComing
+            }
+            await removeAbandonedUploads()
+        } catch let error as CKError where error.code == .zoneNotFound || error.code == .userDeletedZone {
+            guard mine == generation else { return }
+            forget()
+            do {
+                _ = try await database.save(pieceZone)
+                _ = try await database.save(zone)
+            } catch { throw VaultError(error) }
+        } catch let error as CKError where error.code == .changeTokenExpired {
+            guard mine == generation, token != nil else { return }
+            forget()
+            try await refresh()
+        } catch { throw VaultError(error) }
+    }
+
+    func addFolder(named name: String, in folder: String) async throws(VaultError) {
+        let record = newRecord(named: tree.freeName(name, in: folder), in: folder)
+        record["isFolder"] = Int64(1)
+        try await save(record)
+    }
+
+    /// Uploads the contents first and the listing last, so a file only appears once it is complete.
+    /// `file` must not change until this returns. `scratch` holds one batch of pieces at a time.
+    func addFile(_ file: URL, named name: String, in folder: String, thumbnail: Data?, info: MediaInfo?, scratch: URL, progress: (Double) -> Void = { _ in }) async throws(VaultError) {
+        let record = newRecord(named: name, in: folder)
+        let id = record.recordID.recordName
+        uploading.insert(id)
+        defer { uploading.remove(id) }
+        do {
+            let size = Int64(try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0)
+            let pieces = Pieces(fileSize: size, pieceSize: pieceSize)
+            Self.pendingUploads[id] = pieces.count
+            let handle = try FileHandle(forReadingFrom: file)
+            defer { try? handle.close() }
+            let ids = pieceIDs(id, count: pieces.count)
+            for start in stride(from: 0, to: pieces.count, by: 4) {
+                let batch = start..<min(start + 4, pieces.count)
+                let files = batch.map { scratch.appending(path: "\($0).piece") }
+                defer { for file in files { try? FileManager.default.removeItem(at: file) } }
+                let saving = try zip(batch, files).map { index, url in
+                    guard let data = try handle.read(upToCount: pieces.length(index)), data.count == pieces.length(index) else {
+                        throw VaultError.cloud("The file couldn’t be read completely.")
+                    }
+                    try data.write(to: url)
+                    let piece = CKRecord(recordType: "Piece", recordID: ids[index])
+                    piece["file"] = CKAsset(fileURL: url)
+                    return piece
+                }
+                let results = try await database.modifyRecords(saving: saving, deleting: [], savePolicy: .ifServerRecordUnchanged, atomically: true).saveResults
+                for piece in saving { _ = try results[piece.recordID]?.get() ?? { throw VaultError.cloud("iCloud didn’t confirm the upload.") }() }
+                progress(Double(batch.upperBound) / Double(pieces.count))
+            }
+            record["size"] = size
+            record["pieceSize"] = pieceSize
+            if let thumbnail { record.encryptedValues["thumbnail"] = thumbnail }
+            if let info { record.encryptedValues["info"] = try JSONEncoder().encode(info) }
+            record.encryptedValues["name"] = tree.freeName(name, in: folder)
+        } catch { throw VaultError(error) }
+        try await save(record)
+        Self.pendingUploads[id] = nil
+    }
+
+    /// Uploads that started here and haven't been confirmed, with their piece counts. Survives a crash.
+    private static var pendingUploads: [String: Int] {
+        get { UserDefaults.standard.dictionary(forKey: "pendingUploads") as? [String: Int] ?? [:] }
+        set { UserDefaults.standard.set(newValue, forKey: "pendingUploads") }
+    }
+
+    /// Runs after a full refresh. A listed file did arrive, even if its confirmation got lost, so its pieces stay.
+    private func removeAbandonedUploads() async {
+        let listed = tree // a lock empties `tree` while this waits, which would make every file look abandoned
+        for (id, count) in Self.pendingUploads where !uploading.contains(id) {
+            if listed.items[id] == nil {
+                do { try await delete(pieceIDs(id, count: count)) } catch { continue } // tried again at the next refresh
+            }
+            Self.pendingUploads[id] = nil
+        }
+    }
+
+    func rename(_ id: String, to name: String) async throws(VaultError) {
+        guard let item = tree.items[id], item.name != name else { return }
+        try await change(id) { $0.encryptedValues["name"] = tree.freeName(name, in: item.parent) }
+    }
+
+    func move(_ id: String, to folder: String) async throws(VaultError) {
+        guard let item = tree.items[id], tree.moveTargets(for: [id]).contains(where: { $0.id == folder }) else { throw .changedElsewhere }
+        try await change(id) {
+            $0["parent"] = folder
+            $0.encryptedValues["name"] = tree.freeName(item.name, in: folder)
+        }
+    }
+
+    func moveToTrash(_ id: String) async throws(VaultError) {
+        try await change(id) { $0["trashed"] = Date.now }
+    }
+
+    func restore(_ id: String) async throws(VaultError) {
+        guard let item = tree.items[id] else { return }
+        let folder = tree.restoreParent(for: id)
+        try await change(id) {
+            $0["trashed"] = nil as Date?
+            $0["parent"] = folder
+            $0.encryptedValues["name"] = tree.freeName(item.name, in: folder)
+        }
+    }
+
+    func deleteForever(_ id: String) async throws(VaultError) {
+        // Another device may have restored it since the last refresh.
+        try await refresh()
+        guard let item = tree.items[id] else { return }
+        guard item.trashed != nil else { throw .changedElsewhere }
+        for id in tree.subtree(of: id) {
+            guard let item = tree.items[id] else { continue }
+            let mine = generation
+            do {
+                // Contents first. If this stops halfway, the item is still listed and can be deleted again.
+                try await delete(pieceIDs(item.id, count: item.isFolder ? 0 : Pieces(fileSize: item.size, pieceSize: item.pieceSize).count))
+                try await delete([CKRecord.ID(recordName: item.id, zoneID: zone.zoneID)])
+            } catch { throw VaultError(error) }
+            if mine == generation { drop(item.id) }
+        }
+    }
+
+    private func delete(_ ids: [CKRecord.ID]) async throws {
+        // shortcut: 200 per request, well under CloudKit's own cap, raise it if deleting huge files is slow
+        for start in stride(from: 0, to: ids.count, by: 200) {
+            let batch = Array(ids[start..<min(start + 200, ids.count)])
+            for result in try await database.modifyRecords(saving: [], deleting: batch, savePolicy: .ifServerRecordUnchanged, atomically: false).deleteResults.values {
+                do { try result.get() } catch let error as CKError where error.code == .unknownItem {}
+            }
+        }
+    }
+
+    private func pieceIDs(_ id: String, count: Int) -> [CKRecord.ID] {
+        (0..<count).map { CKRecord.ID(recordName: "\(id).\($0)", zoneID: pieceZone.zoneID) }
+    }
+
+    /// Writes a readable copy to `destination`, or nothing if any part is missing.
+    func download(_ item: Item, to destination: URL, progress: (Double) -> Void = { _ in }) async throws(VaultError) {
+        let mine = generation
+        do {
+            try Data().write(to: destination, options: .withoutOverwriting)
+            do {
+                let handle = try FileHandle(forWritingTo: destination)
+                defer { try? handle.close() }
+                let count = try pieces(of: item).count
+                for index in 0..<count {
+                    let data = try await piece(index, of: item)
+                    guard mine == generation else { throw CancellationError() }
+                    try handle.write(contentsOf: data)
+                    progress(Double(index + 1) / Double(count))
+                }
+            } catch {
+                try? FileManager.default.removeItem(at: destination)
+                throw error
+            }
+        } catch { throw VaultError(error) }
+    }
+
+    func pieces(of item: Item) throws(VaultError) -> Pieces {
+        guard item.pieceSize > 0 else { throw .damaged(item.name) }
+        return Pieces(fileSize: item.size, pieceSize: item.pieceSize)
+    }
+
+    func stopReadingAhead() { lastRead = nil }
+
+    /// How far into the file playback can go from here without a connection, in bytes.
+    func loadedEnd(of item: Item) -> Int64 {
+        guard let lastRead, lastRead.item.id == item.id, let count = try? pieces(of: item).count else { return 0 }
+        let missing = (lastRead.index..<count).first { cache["\(item.id).\($0)"]?.arrived != true } ?? count
+        return min(Int64(missing) * item.pieceSize, item.size)
+    }
+
+    /// One piece, while the ones after it load in the background, up to `limit` of them.
+    func piece(_ index: Int, of item: Item, ahead limit: Int? = nil) async throws(VaultError) -> Data {
+        let pieces = try pieces(of: item)
+        let mine = generation
+        let id = "\(item.id).\(index)"
+        for isLastTry in [false, true] {
+            let task = load(index, of: item, pieces)
+            lastRead = (item, index, min(limit ?? ahead, ahead))
+            readAhead()
+            do {
+                if let known = recent.first(where: { $0.id == id }) { return known.data }
+                let data = try await Self.open(try await task.value, with: cacheKey)
+                guard mine == generation else { throw CancellationError() }
+                recent = recent.suffix(2) + [(id, data)]
+                return data
+            } catch {
+                // Once more, so a short network drop doesn't end a long video.
+                if isLastTry || mine != generation { throw VaultError(error) }
+                forgetPiece(id)
+            }
+        }
+        throw .damaged(item.name)
+    }
+
+    /// Runs again whenever a piece arrives. Four at a time, so a skip never waits behind a long queue.
+    private func readAhead() {
+        guard !isWaitingToRetry, loading < 4, let (item, index, ahead) = lastRead, let pieces = try? pieces(of: item) else { return }
+        for next in index + 1..<max(index + 1, min(index + 1 + ahead, pieces.count)) where cache["\(item.id).\(next)"] == nil {
+            _ = load(next, of: item, pieces)
+            if loading >= 4 { return }
+        }
+    }
+
+    private func load(_ index: Int, of item: Item, _ pieces: Pieces) -> Task<URL, any Error> {
+        let id = "\(item.id).\(index)"
+        uses += 1
+        if let known = cache[id] {
+            cache[id]?.used = uses
+            return known.task
+        }
+        let mine = generation
+        loading += 1
+        let task = Task {
+            defer { loading -= 1 }
+            do {
+                let record = try await database.record(for: CKRecord.ID(recordName: id, zoneID: pieceZone.zoneID))
+                guard let staged = (record["file"] as? CKAsset)?.fileURL else { throw VaultError.damaged(item.name) }
+                defer { try? FileManager.default.removeItem(at: staged) }
+                guard mine == generation else { throw CancellationError() }
+                if cacheFolder == nil { cacheFolder = try OpenFiles(in: folder) }
+                guard let file = cacheFolder?.folder.appending(path: "\(id).piece") else { throw CancellationError() }
+                try await Self.seal(staged, to: file, length: pieces.length(index), with: cacheKey, name: item.name)
+                guard mine == generation, cache[id] != nil else {
+                    try? FileManager.default.removeItem(at: file)
+                    throw CancellationError()
+                }
+                cache[id]?.arrived = true
+                Task { readAhead() } // after `loading` has gone down
+                return file
+            } catch {
+                if mine == generation {
+                    forgetPiece(id)
+                    retryLater()
+                }
+                throw error
+            }
+        }
+        cache[id] = Cached(task: task, used: uses)
+        if cache.count > kept {
+            // The piece unused for longest, unless it was loaded ahead and is about to play.
+            let soon = lastRead.map { read in Set((read.index...read.index + read.ahead).map { "\(read.item.id).\($0)" }) } ?? []
+            let old = cache.filter { !soon.contains($0.key) && $0.key != id }.min { $0.value.used < $1.value.used }
+            if let old { forgetPiece(old.key) }
+        }
+        return task
+    }
+
+    private func forgetPiece(_ id: String) {
+        cache[id] = nil
+        if let file = cacheFolder?.folder.appending(path: "\(id).piece") { try? FileManager.default.removeItem(at: file) }
+    }
+
+    /// Keeps loading after a network drop, even when the player is paused and asks for nothing.
+    private func retryLater() {
+        guard !isWaitingToRetry else { return }
+        isWaitingToRetry = true
+        Task {
+            try? await Task.sleep(for: retryDelay)
+            isWaitingToRetry = false
+            readAhead()
+        }
+    }
+
+    @concurrent private nonisolated static func seal(_ source: URL, to file: URL, length: Int, with key: SymmetricKey, name: String) async throws {
+        let data = try Data(contentsOf: source)
+        guard data.count == length, let sealed = try AES.GCM.seal(data, using: key).combined else { throw VaultError.damaged(name) }
+        try sealed.write(to: file)
+    }
+
+    @concurrent private nonisolated static func open(_ file: URL, with key: SymmetricKey) async throws -> Data {
+        try AES.GCM.open(AES.GCM.SealedBox(combined: Data(contentsOf: file)), using: key)
+    }
+
+    func thumbnails(_ ids: [String]) async -> [String: Data] {
+        let ids = ids.map { CKRecord.ID(recordName: $0, zoneID: zone.zoneID) }
+        guard let results = try? await database.records(for: ids, desiredKeys: ["thumbnail"]) else { return [:] }
+        return results.reduce(into: [:]) { found, result in
+            found[result.key.recordName] = (try? result.value.get())?.encryptedValues["thumbnail"] as? Data
+        }
+    }
+
+    /// Off the main thread, because a copy between disks can take minutes.
+    @concurrent nonisolated static func copy(_ source: URL, to destination: URL) async throws {
+        try FileManager.default.copyItem(at: source, to: destination)
+    }
+
+    // MARK: Records
+
+    private func newRecord(named name: String, in folder: String) -> CKRecord {
+        let record = CKRecord(recordType: "Item", recordID: CKRecord.ID(recordName: UUID().uuidString, zoneID: zone.zoneID))
+        record.encryptedValues["name"] = name
+        record["parent"] = folder
+        record["isFolder"] = Int64(0)
+        record["size"] = Int64(0)
+        return record
+    }
+
+    /// Changes a copy, so a failed save leaves the kept record as the server last sent it.
+    private func change(_ id: String, _ edit: (CKRecord) -> Void) async throws(VaultError) {
+        guard let record = records[id]?.copy() as? CKRecord else { throw .changedElsewhere }
+        edit(record)
+        do { try await save(record) } catch {
+            if case .changedElsewhere = error { try await refresh() }
+            throw error
+        }
+    }
+
+    private func save(_ record: CKRecord) async throws(VaultError) {
+        let mine = generation
+        do {
+            let results = try await database.modifyRecords(saving: [record], deleting: [], savePolicy: .ifServerRecordUnchanged, atomically: true).saveResults
+            guard let saved = try results[record.recordID]?.get() else { throw VaultError.cloud("iCloud didn’t confirm the change.") }
+            if mine == generation { keep(saved) }
+        } catch { throw VaultError(error) }
+    }
+
+    private func keep(_ record: CKRecord) {
+        let id = record.recordID.recordName
+        records[id] = record
+        tree.put(Item(
+            id: id,
+            name: record.encryptedValues["name"] as? String ?? "Name unavailable",
+            parent: record["parent"] as? String ?? Tree.root,
+            isFolder: record["isFolder"] as? Int64 == 1,
+            size: record["size"] as? Int64 ?? 0,
+            pieceSize: record["pieceSize"] as? Int64 ?? 0,
+            added: record.creationDate ?? .distantPast,
+            trashed: record["trashed"] as? Date,
+            info: (record.encryptedValues["info"] as? Data).flatMap { try? JSONDecoder().decode(MediaInfo.self, from: $0) }))
+    }
+
+    private func drop(_ id: String) {
+        records[id] = nil
+        tree.remove(id)
+    }
+}

@@ -1,0 +1,179 @@
+import CloudKit
+import Foundation
+import Testing
+@testable import App
+
+@Suite(.serialized) final class T {
+  let db = CKDatabase(); let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  init() { DeviceAuth.ok = true; PinStore.lock = nil; PinStore.broken = false; UserDefaults.standard.removeObject(forKey: "pendingUploads"); UserDefaults.standard.removeObject(forKey: "positions") }
+  func src(_ n: String, _ t: String) throws -> URL { let d = dir.appending(path: "src"); try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true); let u = d.appending(path: n); try Data(t.utf8).write(to: u); return u }
+  func device(_ n: String = "a") async -> VaultModel { PinStore.lock = nil; let m = VaultModel(store: CloudStore(database: db, folder: dir.appending(path: "cache"), pieceSize: 4, kept: 64, ahead: 32), folder: dir.appending(path: n)); await m.setPIN("123456"); return m }
+  func files(_ n: String = "a") -> [String] { (FileManager.default.enumerator(atPath: dir.appending(path: n).path)?.allObjects as? [String] ?? []).filter { $0.hasSuffix(".txt") } }
+  func top(_ m: VaultModel) -> [String] { m.tree.children(of: Tree.root).map(\.name) }
+  func get(_ m: VaultModel, _ n: String) throws -> Item { try #require(m.tree.items.values.first { $0.name == n }) }
+
+  @Test func addSyncOpenLock() async throws {
+    let a = await device(); await a.add([try src("x.txt", "hello"), try src("y.txt", ""), try src("z.txt", "z")], to: Tree.root)
+    #expect(top(a) == ["x.txt", "y.txt", "z.txt"]); #expect(files().isEmpty)
+    let b = await device("b"); #expect(top(b) == ["x.txt", "y.txt", "z.txt"])  // 3 items over pages of 2
+    await b.show(try get(b, "x.txt")); let p = try #require(b.preview); #expect(try String(contentsOf: p, encoding: .utf8) == "hello")
+    #expect(db.staged.allSatisfy { !FileManager.default.fileExists(atPath: $0.path) })
+    b.lock(); #expect(b.preview == nil && b.tree.items.isEmpty && files("b").isEmpty)
+    await b.show(Item(id: "x", name: "x", parent: "", isFolder: false, size: 1, pieceSize: 4, added: .now, trashed: nil)); #expect(b.preview == nil)
+    await b.unlock(pin: "123456"); #expect(top(b).count == 3)
+  }
+  @Test func lockDuringDownloadLeavesNothing() async throws {
+    let a = await device(); await a.add([try src("x.txt", "hello")], to: ""); let i = try get(a, "x.txt")
+    db.delay = .milliseconds(150); let t = Task { await a.show(i) }; try await Task.sleep(for: .milliseconds(40)); a.lock(); await t.value
+    #expect(a.preview == nil && a.message == nil && files().isEmpty && a.tree.items.isEmpty); #expect(db.staged.allSatisfy { !FileManager.default.fileExists(atPath: $0.path) })
+  }
+  @Test func lockDuringRefreshAndUpload() async throws {
+    let a = await device(); await a.add([try src("x.txt", "1")], to: "")
+    db.delay = .milliseconds(100); let r = Task { await a.refresh() }; let s = try src("y.txt", "2"); let u = Task { await a.add([s], to: "") }
+    try await Task.sleep(for: .milliseconds(30)); a.lock(); await r.value; await u.value
+    #expect(a.tree.items.isEmpty && a.phase == .locked); db.delay = .zero; await a.unlock(pin: "123456"); #expect(top(a) == ["x.txt", "y.txt"]); #expect(files().isEmpty)
+  }
+  @Test func staleRenameIsRefusedThenWorks() async throws {
+    let a = await device(); await a.add([try src("x.txt", "hello")], to: ""); let b = await device("b")
+    await a.rename(try get(a, "x.txt"), to: "a.txt"); await b.rename(try get(b, "x.txt"), to: "b.txt")
+    #expect(b.message != nil); #expect(top(b) == ["a.txt"]); await b.rename(try get(b, "a.txt"), to: "b.txt"); #expect(top(b) == ["b.txt"])
+    await b.show(try get(b, "b.txt")); #expect(try String(contentsOf: #require(b.preview), encoding: .utf8) == "hello")
+  }
+  @Test func trashRestoreDeleteForever() async throws {
+    let a = await device(); await a.addFolder(named: "d", in: ""); let d = try get(a, "d"); await a.add([try src("x.txt", "1")], to: d.id)
+    await a.moveToTrash(d); #expect(top(a).isEmpty && a.tree.trash.count == 1); await a.restore(d); #expect(top(a) == ["d"] && a.tree.children(of: d.id).count == 1)
+    let b = await device("b"); await a.moveToTrash(d); await a.deleteForever(d); #expect(a.tree.items.isEmpty); await b.refresh(); #expect(b.tree.items.isEmpty)
+    await b.addFolder(named: "e", in: ""); await b.moveToTrash(try get(b, "e")); await a.refresh(); let e = try get(a, "e"); await a.deleteForever(e); await b.deleteForever(e); #expect(b.message == nil && b.tree.items.isEmpty)
+  }
+  @Test func cutDownloadIsNotShownOrExported() async throws {
+    let a = await device(); await a.add([try src("x.txt", "hello")], to: ""); db.cut = true
+    await a.show(try get(a, "x.txt")); #expect(a.preview == nil && a.message?.contains("completely") == true && files().isEmpty)
+    let out = dir.appending(path: "out"); try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true); a.message = nil
+    await a.export([try get(a, "x.txt").id], to: out); #expect(a.message?.hasPrefix("Not exported") == true)
+  }
+  @Test func exportWritesTree() async throws {
+    let a = await device(); await a.addFolder(named: "d", in: ""); await a.add([try src("x.txt", "hello")], to: try get(a, "d").id)
+    let out = dir.appending(path: "out"); try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+    await a.export([try get(a, "d").id], to: out); let root = try #require(try FileManager.default.contentsOfDirectory(at: out, includingPropertiesForKeys: nil).first)
+    #expect(try String(contentsOf: root.appending(path: "d/x.txt"), encoding: .utf8) == "hello"); #expect(a.message?.hasPrefix("Exported 2") == true)
+  }
+  @Test func failuresAreReported() async throws {
+    let a = await device(); db.failNext = .quotaExceeded; await a.add([try src("x.txt", "1"), try src("y.txt", "1"), dir.appending(path: "src")], to: "")
+    #expect(a.message?.contains("x.txt: Your iCloud storage is full") == true && a.message?.contains("folders") == true); #expect(top(a) == ["y.txt"])
+    db.failNext = .changeTokenExpired; a.message = nil; await a.refresh(); #expect(top(a) == ["y.txt"] && a.message == nil)
+  }
+  @Test func pinRules() async throws {
+    let a = await device(); a.lock(); for _ in 0..<5 { await a.unlock(pin: "000000") }; await a.unlock(pin: "123456"); #expect(a.phase == .locked)
+    let again = VaultModel(store: CloudStore(database: db, folder: dir.appending(path: "cache"), pieceSize: 4, kept: 64, ahead: 32), folder: dir.appending(path: "a")); await again.unlock(pin: "123456"); #expect(again.phase == .locked)
+    again.forgotPIN(); DeviceAuth.ok = false; await again.setPIN("111111"); #expect(again.phase != .unlocked); await again.unlockWithBiometrics(); #expect(again.phase != .unlocked)
+    PinStore.broken = true; let c = VaultModel(store: CloudStore(database: db, folder: dir.appending(path: "cache"), pieceSize: 4, kept: 64, ahead: 32), folder: dir.appending(path: "a")); #expect(c.phase == .locked && c.message != nil); await c.unlock(pin: "123456"); #expect(c.phase == .locked)
+  }
+
+  @Test func lockStopsPlaybackItself() async throws {
+    let a = await device(); var stops = 0; a.stopPlayback = { stops += 1 }; a.lock(); #expect(stops == 1); a.lock(); #expect(stops == 1)
+    await a.unlock(pin: "123456"); a.lock(); #expect(stops == 1)
+  }
+  func long(_ m: VaultModel, pieces: Int) async throws -> Item { await m.add([try src("v.mp4", String(repeating: "abcd", count: pieces))], to: ""); return try get(m, "v.mp4") }
+  func settle() async throws { try await Task.sleep(for: .milliseconds(150)) }
+  @Test func readsAheadToALimitFourAtATime() async throws {
+    let a = await device(); let v = try await long(a, pieces: 100); db.delay = .milliseconds(2); _ = try await a.store.piece(0, of: v); try await settle()
+    #expect(Set(db.asked) == Set((0...32).map { "\(v.id).\($0)" })); #expect(db.busiest <= 5)
+    db.asked = []; _ = try await a.store.piece(1, of: v); try await settle(); #expect(db.asked == ["\(v.id).33"], "each piece read lets one more load")
+  }
+  @Test func keepsWhatWasJustWatched() async throws {
+    let a = await device(); let v = try await long(a, pieces: 100); for i in 0..<40 { _ = try await a.store.piece(i, of: v) }; try await settle()
+    db.asked = []; _ = try await a.store.piece(30, of: v); #expect(!db.asked.contains("\(v.id).30"), "back 30 seconds needs no download"); #expect(a.store.piecesKept <= 64)
+  }
+  @Test func playingThroughNeverDownloadsTwice() async throws {
+    let a = await device(); let v = try await long(a, pieces: 150); db.asked = []; db.delay = .microseconds(200)
+    for i in 0..<150 { _ = try await a.store.piece(i, of: v); if i % 3 == 0 { try await Task.sleep(for: .milliseconds(3)) }; #expect(a.store.piecesKept <= 64) }
+    #expect(db.asked.count == 150, "\(db.asked.count) downloads for 150 pieces")
+  }
+  func cached() -> [URL] { (FileManager.default.enumerator(at: dir.appending(path: "cache"), includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? []).filter { $0.pathExtension == "piece" } }
+  @Test func waitingLoadsTheRestAndThenNeedsNoConnection() async throws {
+    let a = await device(); let v = try await long(a, pieces: 30); _ = try await a.store.piece(0, of: v); #expect(a.store.loadedEnd(of: v) < v.size)
+    try await settle(); #expect(a.store.loadedEnd(of: v) == v.size); db.asked = []
+    for i in 0..<30 { #expect(try await a.store.piece(i, of: v) == Data("abcd".utf8)) }; #expect(db.asked.isEmpty)
+  }
+  @Test func waitingRecoversFromANetworkDrop() async throws {
+    let a = await device(); let v = try await long(a, pieces: 30); a.store.retryDelay = .milliseconds(20); db.delay = .milliseconds(5)
+    _ = try await a.store.piece(0, of: v); db.offline = true; try await Task.sleep(for: .milliseconds(80)); let stuck = a.store.loadedEnd(of: v); #expect(stuck < v.size)
+    db.offline = false; for _ in 0..<200 where a.store.loadedEnd(of: v) < v.size { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(a.store.loadedEnd(of: v) == v.size)
+  }
+  @Test func cacheOnDiskIsUnreadableAndGoneAfterLock() async throws {
+    let a = await device(); let v = try await long(a, pieces: 100); _ = try await a.store.piece(0, of: v); try await settle()
+    #expect(cached().count == 33); #expect(try cached().allSatisfy { try !Data(contentsOf: $0).contains(Data("abcd".utf8)) })
+    for i in 0..<100 { _ = try await a.store.piece(i, of: v); #expect(cached().count <= 65) }
+    db.delay = .milliseconds(20); let t = Task { try? await a.store.piece(0, of: v) }; try await Task.sleep(for: .milliseconds(5)); a.lock(); _ = await t.value; try await settle(); #expect(cached().isEmpty)
+  }
+  @Test func closingOrLockingStopsReadingAhead() async throws {
+    let a = await device(); let v = try await long(a, pieces: 100); db.delay = .milliseconds(10)
+    _ = try await a.store.piece(0, of: v); a.store.stopReadingAhead(); try await settle(); #expect(db.asked.count <= 9)
+    db.asked = []; _ = try await a.store.piece(50, of: v); a.lock(); try await settle(); #expect(db.asked.count <= 9 && a.store.piecesKept == 0)
+  }
+  @Test func oneFailedReadDoesNotStopPlayback() async throws {
+    let a = await device(); let v = try await long(a, pieces: 10); db.failReads = ["\(v.id).0", "\(v.id).3"]
+    for i in 0..<10 { #expect(try await a.store.piece(i, of: v) == Data("abcd".utf8)) }
+  }
+  @Test func infoReachesOtherDevicesAndSurvivesARename() async throws {
+    let a = await device(); await a.add([try src("v.mp4", "abcd"), try src("x.txt", "1")], to: ""); await a.rename(try get(a, "v.mp4"), to: "w.mp4")
+    let b = await device("b"); #expect(try get(b, "w.mp4").info == MediaInfo(duration: 600, width: 1920, height: 1080, video: "HEVC")); #expect(try get(b, "x.txt").info == nil)
+  }
+  @Test func movesSeveralAndAvoidsTakenNames() async throws {
+    let a = await device(); await a.addFolder(named: "d", in: ""); let d = try get(a, "d"); await a.add([try src("x.txt", "in d")], to: d.id)
+    await a.add([try src("x.txt", "top"), try src("y.txt", "y")], to: ""); let x = try #require(a.tree.children(of: "").first { $0.name == "x.txt" })
+    a.message = nil; await a.move([x.id, try get(a, "y.txt").id], to: d.id); #expect(a.message == nil && top(a) == ["d"]); #expect(a.tree.children(of: d.id).map(\.name) == ["x 2.txt", "x.txt", "y.txt"])
+    await a.show(try get(a, "x 2.txt")); #expect(try String(contentsOf: #require(a.preview), encoding: .utf8) == "top")
+    await a.moveToTrash(Set(a.tree.children(of: d.id).map(\.id))); #expect(a.tree.children(of: d.id).isEmpty && a.tree.trash.count == 3)
+  }
+  /// Otherwise the file would sit in a folder that the other device may delete forever.
+  @Test func neverMovesIntoAFolderTrashedElsewhere() async throws {
+    let a = await device(); await a.addFolder(named: "d", in: ""); await a.add([try src("x.txt", "1"), try src("y.txt", "1")], to: ""); let d = try get(a, "d"); let b = await device("b")
+    await b.moveToTrash(d); await a.move([try get(a, "x.txt").id, try get(a, "y.txt").id], to: d.id); #expect(top(a) == ["x.txt", "y.txt"]); #expect(a.message?.hasPrefix("2 of 2") == true)
+  }
+  @Test func remembersWhereAVideoStopped() async throws {
+    let a = await device(); await a.add([try src("v.mp4", "abcd")], to: ""); let v = try get(a, "v.mp4"); #expect(a.position(of: v) == nil)
+    a.stopPlayback = { a.stopped(v, at: 200, duration: 600) }; a.lock(); await a.unlock(pin: "123456"); #expect(a.position(of: v) == 200)
+    a.stopped(v, at: 595, duration: 600); #expect(a.position(of: v) == nil)
+  }
+  @Test func lockHidesDetails() async throws {
+    let a = await device(); await a.add([try src("v.mp4", "abcd")], to: ""); a.details = try get(a, "v.mp4"); a.lock(); #expect(a.details == nil)
+  }
+  @Test func aPreviewLoadsOnlyALittleAhead() async throws {
+    let a = await device(); let v = try await long(a, pieces: 100); _ = try await a.store.piece(50, of: v, ahead: 4); try await settle()
+    #expect(Set(db.asked) == Set((50...54).map { "\(v.id).\($0)" }))
+    db.asked = []; _ = try await a.store.piece(0, of: v); try await settle(); #expect(db.asked.count == 33, "opening it afterwards loads fully again")
+  }
+  var pending: Int { (UserDefaults.standard.dictionary(forKey: "pendingUploads") ?? [:]).count }
+  @Test func bigFileInPiecesRoundTrips() async throws {
+    let a = await device(); let text = String((0..<103).map { Character(UnicodeScalar(65 + $0 % 26)!) }); await a.add([try src("x.txt", text)], to: "")
+    #expect(db.count("Pieces") == 26 && pending == 0); await a.show(try get(a, "x.txt")); #expect(try String(contentsOf: #require(a.preview), encoding: .utf8) == text)
+    let i = try get(a, "x.txt"); a.lock(); await a.unlock(pin: "123456"); db.asked = []; _ = try await a.store.piece(20, of: i); try await Task.sleep(for: .milliseconds(50)); #expect(Set(db.asked) == Set((20..<26).map { "\(i.id).\($0)" }), "a skip loads from there on, nothing before")
+    await a.moveToTrash(i); await a.deleteForever(i); #expect(db.count("Pieces") == 0 && db.count("Items") == 0)
+  }
+  @Test func failedUploadIsNotListedAndIsCleanedUp() async throws {
+    let a = await device(); db.failSaving = ".5"; await a.add([try src("x.txt", String(repeating: "a", count: 40))], to: "")
+    #expect(a.message?.contains("x.txt") == true && db.count("Items") == 0 && db.count("Pieces") > 0 && a.tree.items.isEmpty); await a.refresh(); #expect(db.count("Pieces") == 0 && pending == 0)
+  }
+  @Test func lostConfirmationKeepsTheFile() async throws {
+    let a = await device(); db.loseReply = true; await a.add([try src("x.txt", "hello world")], to: ""); #expect(a.message?.hasPrefix("Not added") == true)
+    await a.refresh(); #expect(pending == 0); await a.show(try get(a, "x.txt")); #expect(try String(contentsOf: #require(a.preview), encoding: .utf8) == "hello world")
+  }
+  @Test func lockDuringCleanupNeverDeletesGoodFiles() async throws {
+    let a = await device(); db.loseReply = true; await a.add([try src("good.txt", "hello world")], to: "")
+    let good = db.count("Pieces")
+    // several abandoned uploads, so that whatever the order one is deleted before the good file is looked at
+    var p = UserDefaults.standard.dictionary(forKey: "pendingUploads") as! [String: Int]; for n in 0..<20 { p["dead\(n)"] = 1 }; UserDefaults.standard.set(p, forKey: "pendingUploads")
+    db.onDelete = { await a.lock() }; await a.refresh(); #expect(a.phase == .locked); #expect(db.count("Pieces") == good)
+  }
+  @Test func restoredElsewhereIsNotDeleted() async throws {
+    let a = await device(); await a.add([try src("x.txt", "hello")], to: ""); let x = try get(a, "x.txt"); await a.moveToTrash(x); let b = await device("b"); await b.restore(x)
+    await a.deleteForever(x); #expect(a.message != nil && db.count("Pieces") == 2); #expect(top(a) == ["x.txt"])
+  }
+  @Test func thumbnailsLoadTogetherAndVanishOnLock() async throws {
+    let a = await device(); await a.add([try src("1.jpg", "1"), try src("2.jpg", "2"), try src("3.jpg", "3")], to: ""); let items = a.tree.children(of: "")
+    await withTaskGroup(of: Void.self) { g in for i in items { g.addTask { await a.wantThumbnail(i) } } }
+    #expect(a.thumbnails.count == 3 && db.thumbCalls == 1); await a.show(items[0]); #expect(a.viewing == items[0] && a.preview == nil && files().isEmpty); a.lock(); #expect(a.thumbnails.isEmpty && a.viewing == nil)
+  }
+}

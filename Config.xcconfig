@@ -1,0 +1,4 @@
+// Don't edit this file. Put your own two values in Local.xcconfig, which Git ignores.
+DEVELOPMENT_TEAM =
+VAULT_BUNDLE_ID = com.example.cloudvault
+#include? "Local.xcconfig"
