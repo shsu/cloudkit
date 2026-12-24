@@ -6,10 +6,13 @@ import SwiftUI
 final class MacLock: NSObject, NSApplicationDelegate {
     /// Sheets and panels aren't in here, so closing one locks nothing.
     private let vaultWindows = NSHashTable<NSWindow>.weakObjects()
+    /// Only a closed window counts as gone. One in full screen or on another Space may not count as visible.
+    private var hasClosedWindow = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSWindow.allowsAutomaticWindowTabbing = false  // the tab bar has a button that opens another window
         NotificationCenter.default.addObserver(self, selector: #selector(windowWillClose), name: NSWindow.willCloseNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(windowDidBecomeKey), name: NSWindow.didBecomeKeyNotification, object: nil)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(lock), name: NSWorkspace.willSleepNotification, object: nil)
         // Without this behavior, the notification waits until the app is in front again.
         DistributedNotificationCenter.default().addObserver(
@@ -21,10 +24,20 @@ final class MacLock: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) { lock() }
 
-    func watch(_ window: NSWindow) { vaultWindows.add(window) }
+    func watch(_ window: NSWindow) {
+        vaultWindows.add(window)
+        hasClosedWindow = false
+    }
 
     @objc private func windowWillClose(_ notification: Notification) {
-        if let window = notification.object as? NSWindow, vaultWindows.contains(window) { lock() }
+        guard let window = notification.object as? NSWindow, vaultWindows.contains(window) else { return }
+        hasClosedWindow = true
+        lock()
+    }
+
+    /// A closed window can come back as the same one.
+    @objc private func windowDidBecomeKey(_ notification: Notification) {
+        if let window = notification.object as? NSWindow, vaultWindows.contains(window) { hasClosedWindow = false }
     }
 
     @objc private func lock() {
@@ -34,7 +47,7 @@ final class MacLock: NSObject, NSApplicationDelegate {
     }
 
     /// Touch ID can still succeed after the window has closed, and would open a vault that nobody sees.
-    private var hasNoWindow: Bool { !NSApp.isHidden && !vaultWindows.allObjects.contains { $0.isVisible || $0.isMiniaturized } }
+    private var hasNoWindow: Bool { hasClosedWindow && !vaultWindows.allObjects.contains { $0.isVisible || $0.isMiniaturized } }
 
     /// Locks after 5 minutes without keyboard or mouse use anywhere on the Mac, and without playback.
     private func lockWhenIdle() async {
