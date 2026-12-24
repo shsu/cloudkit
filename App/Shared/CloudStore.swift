@@ -160,8 +160,9 @@ enum VaultError: LocalizedError {
                 let page = try await database.recordZoneChanges(
                     inZoneWith: zone.zoneID, since: since, desiredKeys: ["name", "parent", "isFolder", "size", "pieceSize", "trashed", "info"],
                     resultsLimit: nil)
-                // A lock, or a refresh that ran alongside this one, makes this page out of date.
-                guard mine == listing, since == token else { return }
+                guard mine == listing else { return }  // a lock, or the list started over
+                // A refresh alongside this one got further. This page may be the newer one, so read on from there.
+                guard since == token else { continue }
                 for result in page.modificationResultsByID.values { keep(try result.get().record) }
                 for deletion in page.deletions { drop(deletion.recordID.recordName) }
                 token = page.changeToken
@@ -357,21 +358,25 @@ enum VaultError: LocalizedError {
         }
     }
 
+    /// Contents before their folder. Another device can restore it at any moment, so the list is read again before each item.
     func deleteForever(_ id: String) async throws(VaultError) {
-        // Another device may have restored it since the last refresh.
-        try await refresh()
-        guard let item = tree.items[id] else { return }
-        guard item.trashed != nil else { throw .changedElsewhere }
-        for id in tree.subtree(of: id) {
-            guard let item = tree.items[id] else { continue }
-            let mine = generation
+        let mine = generation
+        while true {
+            try await refresh()
+            guard mine == generation else { return }
+            guard isComplete else { throw .changedElsewhere }
+            guard let top = tree.items[id] else { return }
+            guard top.trashed != nil else { throw .changedElsewhere }
+            guard let item = tree.subtree(of: id).first.flatMap({ tree.items[$0] }) else { return }
             do {
                 // Contents first. If this stops halfway, the item is still listed and can be deleted again.
                 try await delete(pieceIDs(item.id, count: item.isFolder ? 0 : Pieces(fileSize: item.size, pieceSize: item.pieceSize).count))
                 if !item.isFolder { positions.delete(item.id) }
                 try await delete([CKRecord.ID(recordName: item.id, zoneID: zone.zoneID)])
             } catch { throw VaultError(error) }
-            if mine == generation { drop(item.id) }
+            guard mine == generation else { return }
+            drop(item.id)
+            if item.id == id { return }
         }
     }
 
@@ -627,11 +632,14 @@ enum VaultError: LocalizedError {
     }
 
     private func save(_ record: CKRecord) async throws(VaultError) {
-        let mine = generation
+        let id = record.recordID.recordName
+        let known = records[id]
         do {
             let results = try await database.modifyRecords(saving: [record], deleting: [], savePolicy: .ifServerRecordUnchanged, atomically: true).saveResults
             guard let saved = try results[record.recordID]?.get() else { throw VaultError.cloud("iCloud didn’t confirm the change.") }
-            if mine == generation { keep(saved) }
+            guard !isLocked else { return }
+            // If a refresh replaced the record in the meantime, that one can be older or newer than this reply.
+            if records[id] === known { keep(saved) } else { try? await refresh() }
         } catch { throw VaultError(error) }
     }
 

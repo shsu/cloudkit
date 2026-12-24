@@ -52,7 +52,9 @@ public final class CKDatabase: @unchecked Sendable {
       for i in deleting { guard zones.contains(i.zoneID) else { throw CKError(.zoneNotFound) }; clock += 1; if rec.removeValue(forKey: i) != nil { gone.append((i, clock)); d[i] = .success(()) } else { d[i] = .failure(CKError(.unknownItem)) } }
       return (s, d) }; if losePieceReply, saving.first?.recordID.zoneID.n == "Pieces" { losePieceReply = false; throw CKError(.serverResponseLost) }
     if conflictsThrow, out.saveResults.values.contains(where: { if case .failure = $0 { true } else { false } }) { var e = CKError(.partialFailure); e.partialErrorsByItemID = Dictionary(uniqueKeysWithValues: saving.enumerated().map { ($1.recordID, $0 == 0 ? CKError(.serverRecordChanged) : CKError(.batchRequestFailed)) }); throw e }
-    if loseReply, saving.first?.recordID.zoneID.n == "Items" { loseReply = false; throw CKError(.networkFailure) }; return out }
+    if loseReply, saving.first?.recordID.zoneID.n == "Items" { loseReply = false; throw CKError(.networkFailure) }; if let r = saving.first, let h = onReply { await h(r.recordID.recordName) }; return out }
+  /// Runs after a save, before its reply arrives.
+  public var onReply: (@Sendable (String) async -> Void)?
   public func records(for ids: [CKRecord.ID], desiredKeys: [String]? = nil) async throws -> [CKRecord.ID: Result<CKRecord, any Error>] { try await enter(); try check(ids.first?.zoneID); return q.withLock { thumbCalls += 1; return Dictionary(uniqueKeysWithValues: ids.map { i in (i, rec[i].map { .success($0.0.copy() as! CKRecord) } ?? .failure(CKError(.unknownItem))) }) } }
   /// Errors for the next saves, in order. `conflictsThrow` reports a refused batch as one thrown error that names the first record and marks the rest as failed with it.
   public var failSaves: [CKError] = []; public var losePieceReply = false; public var conflictsThrow = false; public var saveTimes: [ContinuousClock.Instant] = []

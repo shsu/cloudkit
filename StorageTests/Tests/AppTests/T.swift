@@ -202,6 +202,26 @@ import Testing
     let a = await device(); await a.add([try src("x.txt", "hello")], to: ""); let x = try get(a, "x.txt"); await a.moveToTrash(x); let b = await device("b"); await b.restore(x)
     await a.deleteForever(x); #expect(a.message != nil && db.count("Pieces") == 2); #expect(top(a) == ["x.txt"])
   }
+  /// The older page arrives while Delete Forever reads the list. Both began at the same change token.
+  @Test func aRefreshInFlightHidesNoRestore() async throws {
+    let a = await device(); await a.add([try src("x.txt", "hello")], to: ""); let x = try get(a, "x.txt"); await a.moveToTrash(x); let b = await device("b"); let gate = Gate()
+    db.onPage = { _ = await gate.wait() }; let old = Task { try await a.store.refresh() }; try await wait { gate.count == 1 }; await b.restore(x)
+    let delete = Task { await a.deleteForever(x) }; try await wait { gate.count == 2 }; gate.release(); try await old.value; db.onPage = nil; gate.release(); await delete.value
+    #expect(a.message?.contains("changed on another device") == true, "\(a.message ?? "")"); #expect(db.count("Pieces") == 2 && db.count("Items") == 1 && top(a) == ["x.txt"])
+  }
+  /// Deleting a big folder takes minutes, and the other Mac can restore it in the middle.
+  @Test func aFolderRestoredWhileItIsDeletedKeepsTheRest() async throws {
+    let a = await device(); await a.addFolder(named: "d", in: ""); let d = try get(a, "d"); await a.add([try src("x.txt", "1"), try src("y.txt", "2")], to: d.id); await a.moveToTrash(d); let b = await device("b")
+    db.onDelete = { await b.restore(d) }; await a.deleteForever(d); #expect(a.message?.contains("changed on another device") == true, "\(a.message ?? "")")
+    #expect(db.count("Pieces") == 1 && db.count("Items") == 2 && a.tree.children(of: d.id).count == 1)
+  }
+  /// The reply to a save can be older than what a refresh found in the meantime.
+  @Test func aLateReplyHidesNoRestore() async throws {
+    let a = await device(); await a.add([try src("x.txt", "hello")], to: ""); let x = try get(a, "x.txt"); let b = await device("b"); let gate = Gate(); let db = db
+    db.onReply = { _ in db.onReply = nil; _ = await gate.wait() }; let trash = Task { await a.moveToTrash(x) }; try await wait { gate.count == 1 }
+    await b.refresh(); await b.restore(x); await a.refresh(); gate.release(); await trash.value; #expect(top(a) == ["x.txt"])
+    await a.deleteForever(x); #expect(db.count("Pieces") == 2 && top(a) == ["x.txt"])
+  }
   @Test func thumbnailsLoadTogetherAndVanishOnLock() async throws {
     let a = await device(); await a.add([try src("1.jpg", "1"), try src("2.jpg", "2"), try src("3.jpg", "3")], to: ""); let items = a.tree.children(of: "")
     await withTaskGroup(of: Void.self) { g in for i in items { g.addTask { await a.wantThumbnail(i) } } }
