@@ -6,13 +6,15 @@ import Observation
 /// Has its own zone and keeps its errors to itself, so the file list never waits for it or fails with it.
 /// Knows no names, so a lock changes nothing here and a save on its way still arrives.
 @Observable final class Positions {
-    private struct Entry: Codable {
+    private struct Entry: Codable, Equatable {
         /// Nil once the file is deleted forever, so that a late save can't bring the position back.
         var position: Position?
         var isSent = false
     }
 
-    private var entries: [String: Entry] { didSet { UserDefaults.standard.set(try? JSONEncoder().encode(entries), forKey: "positions") } }
+    /// Every change writes all of them to disk, so change many with `update`.
+    private var entries: [String: Entry] { didSet { defaults.set(try? JSONEncoder().encode(entries), forKey: "positions") } }
+    @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let database: CKDatabase
     @ObservationIgnored private let zone = CKRecordZone(zoneName: "Positions")
     @ObservationIgnored private let fields = ["seconds", "duration", "saved"]
@@ -21,9 +23,9 @@ import Observation
     @ObservationIgnored private var token: CKServerChangeToken?
     @ObservationIgnored private var sending: Task<Void, Never>?
 
-    init(database: CKDatabase) {
-        self.database = database
-        let data = UserDefaults.standard.data(forKey: "positions")
+    init(database: CKDatabase, defaults: UserDefaults = .standard) {
+        (self.database, self.defaults) = (database, defaults)
+        let data = defaults.data(forKey: "positions")
         entries = data.flatMap { try? JSONDecoder().decode([String: Entry].self, from: $0) } ?? [:]
     }
 
@@ -45,16 +47,23 @@ import Observation
 
     /// Call after the whole list was read, with the IDs from before that. A newer position can belong to a file that the list misses.
     func removeDeleted(_ ids: Set<String>, listed: Tree) {
-        var kept = entries
-        for id in ids {
-            guard let entry = kept[id] else { continue }
-            if entry.position == nil {
-                if entry.isSent { kept[id] = nil }
-            } else if listed.items[id] == nil {
-                kept[id] = Entry()  // deleted on the server too, because a save from here may have come after the file's deletion
+        update { entries in
+            for id in ids {
+                guard let entry = entries[id] else { continue }
+                if entry.position == nil {
+                    if entry.isSent { entries[id] = nil }
+                } else if listed.items[id] == nil {
+                    entries[id] = Entry()  // deleted on the server too, because a save from here may have come after the file's deletion
+                }
             }
         }
-        entries = kept
+    }
+
+    /// One write for all changes, and none if everything stays the same.
+    private func update(_ change: (inout [String: Entry]) -> Void) {
+        var new = entries
+        change(&new)
+        if new != entries { entries = new }
     }
 
     func refresh() async {
@@ -71,8 +80,10 @@ import Observation
             let since = token
             let page = try await database.recordZoneChanges(inZoneWith: zone.zoneID, since: since, desiredKeys: fields, resultsLimit: nil)
             guard since == token else { return }  // another refresh was faster
-            for deletion in page.deletions { deletedOnServer(deletion.recordID.recordName) }
-            for result in page.modificationResultsByID.values { if let change = try? result.get() { take(change.record) } }
+            update { entries in
+                for deletion in page.deletions { deletedOnServer(deletion.recordID.recordName, in: &entries) }
+                for result in page.modificationResultsByID.values { if let change = try? result.get() { take(change.record, into: &entries) } }
+            }
             token = page.changeToken
             more = page.moreComing
         }
@@ -107,25 +118,32 @@ import Observation
             deleting: unsent.filter { $0.value.position == nil }.map { recordID($0.key) })
         var refused: [CKRecord.ID] = []
         var problem: (any Error)?
-        for (id, sent) in unsent {
-            guard let result = results[recordID(id)] else { continue }
-            do {
-                guard let record = try result.get() else {
-                    if sent.position == nil { deletedOnServer(id) } else { refused.append(recordID(id)) }
-                    continue
-                }
-                records[id] = record
-                if entries[id]?.position == sent.position { entries[id]?.isSent = true }
-            } catch let error as CKError where error.code == .serverRecordChanged {
-                refused.append(recordID(id))
-            } catch let error as CKError where error.code == .unknownItem {
-                deletedOnServer(id)
-            } catch let error as CKError where error.code == .batchRequestFailed {  // only because of another one, so the next round sends it
-            } catch { problem = error }
+        update { entries in
+            for (id, sent) in unsent {
+                guard let result = results[recordID(id)] else { continue }
+                do {
+                    guard let record = try result.get() else {
+                        if sent.position == nil { deletedOnServer(id, in: &entries) } else { refused.append(recordID(id)) }
+                        continue
+                    }
+                    records[id] = record
+                    if entries[id]?.position == sent.position { entries[id]?.isSent = true }
+                } catch let error as CKError where error.code == .serverRecordChanged {
+                    refused.append(recordID(id))
+                } catch let error as CKError where error.code == .unknownItem {
+                    deletedOnServer(id, in: &entries)
+                } catch let error as CKError where error.code == .batchRequestFailed {  // only because of another one, so the next round sends it
+                } catch { problem = error }
+            }
         }
         if !refused.isEmpty {
-            for (recordID, result) in try await database.records(for: refused, desiredKeys: fields) {
-                do { take(try result.get()) } catch let error as CKError where error.code == .unknownItem { deletedOnServer(recordID.recordName) }
+            let current = try await database.records(for: refused, desiredKeys: fields)
+            update { entries in
+                for (recordID, result) in current {
+                    do { take(try result.get(), into: &entries) } catch let error as CKError where error.code == .unknownItem {
+                        deletedOnServer(recordID.recordName, in: &entries)
+                    } catch { problem = error }
+                }
             }
         }
         if let problem { throw problem }
@@ -155,7 +173,7 @@ import Observation
     }
 
     /// The newer position wins.
-    private func take(_ record: CKRecord) {
+    private func take(_ record: CKRecord, into entries: inout [String: Entry]) {
         let id = record.recordID.recordName
         records[id] = record
         guard let seconds = record.encryptedValues["seconds"] as? Double, let duration = record.encryptedValues["duration"] as? Double,
@@ -168,7 +186,7 @@ import Observation
     }
 
     /// Only deleting a file forever deletes its position.
-    private func deletedOnServer(_ id: String) {
+    private func deletedOnServer(_ id: String, in entries: inout [String: Entry]) {
         records[id] = nil
         if entries[id] != nil { entries[id] = Entry(isSent: true) }
     }

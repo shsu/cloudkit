@@ -4,6 +4,12 @@ import Observation
 import Testing
 @testable import App
 
+/// Counts the writes to it, in itself. Each one encodes every position.
+nonisolated final class CountedDefaults: UserDefaults {
+  var writes: Int { get { integer(forKey: "writes") } set { set(newValue, forKey: "writes") } }
+  override func set(_ value: Any?, forKey key: String) { if key == "positions" { writes += 1 }; super.set(value, forKey: key) }
+}
+
 extension T {
   /// Another device. All devices here share one defaults store, so without this it would start with what the first one left there.
   func other(_ n: String = "b") async -> VaultModel { UserDefaults.standard.removeObject(forKey: "positions"); return await device(n) }
@@ -60,6 +66,22 @@ extension T {
   @Test func aNewerStopDuringASaveIsSentToo() async throws {
     let a = await device(); let v = try await video(a); let gate = Gate(); db.onSave = { _ in _ = await gate.wait() }; a.stopped(v, at: 200, duration: 600); try await wait { gate.count == 1 }; #expect(gate.count == 1)
     let last = a.stopped(v, at: 210, duration: 600); db.onSave = nil; gate.release(); await last.value; #expect(onServer(v) == 210 && a.position(of: v) == 210)
+  }
+
+  // MARK: Writes to this device's disk
+
+  /// Puts positions on the server as an earlier launch or another device would.
+  func seed(_ count: Int) async throws {
+    _ = try await db.save(CKRecordZone(zoneName: "Positions")); let zone = CKRecordZone(zoneName: "Positions").zoneID
+    _ = try await db.modifyRecords(saving: (0..<count).map { let r = CKRecord(recordType: "Position", recordID: .init(recordName: "\($0)", zoneID: zone)); (r.encryptedValues["seconds"], r.encryptedValues["duration"], r.encryptedValues["saved"]) = (200.0, 600.0, Date.now); return r }, deleting: [], savePolicy: .ifServerRecordUnchanged, atomically: false)
+  }
+  @Test func aPageIsWrittenOnceAndOnlyIfItChangesSomething() async throws {
+    try await seed(30); db.pageSize = 10; let defaults = try #require(CountedDefaults(suiteName: nil)); defaults.writes = 0; let first = Positions(database: db, defaults: defaults); await first.refresh(); #expect(first.all.count == 30 && defaults.writes == 3)
+    defaults.writes = 0; let again = Positions(database: db, defaults: defaults); #expect(again.all.count == 30); await again.refresh(); #expect(again.all.count == 30 && defaults.writes == 0, "a launch where nothing is new")
+  }
+  @Test func aRequestIsWrittenOnce() async throws {
+    let defaults = try #require(CountedDefaults(suiteName: nil)); defaults.writes = 0; let p = Positions(database: db, defaults: defaults); for n in 0..<30 { p.save(Position(seconds: 200, duration: 600, saved: .now), for: "\(n)") }
+    defaults.writes = 0; await p.send(); #expect(db.count("Positions") == 30 && defaults.writes == 1); for n in 0..<30 { p.delete("\(n)") }; defaults.writes = 0; await p.send(); #expect(db.count("Positions") == 0 && defaults.writes == 1)
   }
 
   // MARK: Lock
