@@ -22,10 +22,12 @@ import Testing
         }
     }
 
-    @Test func writesTheTimesOfSRT() {
-        #expect(
-            srt([Cue(text: "A", start: 0, end: 1.5), Cue(text: "B", start: 3661.0404, end: 3662)])
-                == "1\n00:00:00,000 --> 00:00:01,500\nA\n\n2\n01:01:01,040 --> 01:01:02,000\nB\n")
-        #expect(srt(cues([Word(" ", start: 0, end: 1)])).isEmpty)
+    /// A Chinese character is as wide as two letters, and Chinese has no spaces.
+    @Test func keepsChineseReadable() {
+        let words = (0..<60).map { Word("字", start: Double($0) / 12, end: Double($0 + 1) / 12) }
+        #expect(cues(words).map(\.text.count) == [42, 18])
+        #expect(cues([Word("你好", start: 0, end: 1), Word("。", start: 1, end: 1), Word("再见", start: 1.2, end: 2)]).map(\.text) == ["你好。", "再见"])
     }
+
+    @Test func leavesOutSilence() { #expect(cues([Word(" ", start: 0, end: 1)]).isEmpty) }
 }

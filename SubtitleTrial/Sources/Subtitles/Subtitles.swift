@@ -28,7 +28,7 @@ public func cues(_ words: [Word], longest: Int = 84, seconds: Double = 6, pause:
         open = nil
     }
     for word in words {
-        if let cue = open, cue.text.count + word.text.count > longest || word.end - cue.start > seconds || word.start - cue.end >= pause { close() }
+        if let cue = open, width(cue.text) + width(word.text) > longest || word.end - cue.start > seconds || word.start - cue.end >= pause { close() }
         open = Cue(text: (open?.text ?? "") + word.text, start: open?.start ?? word.start, end: word.end)
         if let last = word.text.trimmingCharacters(in: .whitespaces).last, ".?!。？！".contains(last) { close() }
     }
@@ -36,11 +36,5 @@ public func cues(_ words: [Word], longest: Int = 84, seconds: Double = 6, pause:
     return cues
 }
 
-/// The text of an SRT file.
-public func srt(_ cues: [Cue]) -> String {
-    func time(_ seconds: Double) -> String {
-        let all = Int((max(seconds, 0) * 1000).rounded())
-        return String(format: "%02d:%02d:%02d,%03d", all / 3_600_000, all / 60_000 % 60, all / 1000 % 60, all % 1000)
-    }
-    return cues.enumerated().map { "\($0.offset + 1)\n\(time($0.element.start)) --> \(time($0.element.end))\n\($0.element.text)\n" }.joined(separator: "\n")
-}
+/// In letters. Chinese, Japanese and Korean characters take the room of two.
+private func width(_ text: String) -> Int { text.unicodeScalars.reduce(0) { $0 + ($1.value >= 0x2E80 ? 2 : 1) } }
