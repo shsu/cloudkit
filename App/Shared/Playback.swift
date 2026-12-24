@@ -119,10 +119,15 @@ struct PlayerHost<Controls: View>: View {
         model.playing(playback.player.timeControlStatus != .paused && playback.player.currentItem?.status == .readyToPlay)
     }
 
+    /// Playback that waits for data without moving on must not hold off the idle lock forever.
     private func saveEveryMinute(_ playback: Playback) async {
+        var last: Double?
         while true {
             do { try await Task.sleep(for: .seconds(60)) } catch { return }
-            if model.isPlaying, let now = playback.position { model.stopped(item, at: now.seconds, duration: now.duration) }
+            guard let now = playback.position else { continue }
+            if now.seconds == last { model.playing(false) } else { follow(playback) }  // it can move again without a new status
+            last = now.seconds
+            if model.isPlaying { model.stopped(item, at: now.seconds, duration: now.duration) }
         }
     }
 
