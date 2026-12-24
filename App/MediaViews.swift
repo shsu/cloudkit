@@ -324,5 +324,3 @@ struct DataImage: View {
         #endif
     }
 }
-
-let probeLintAddress = URL(string: "https://example.com")!
