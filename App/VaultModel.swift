@@ -79,6 +79,7 @@ import Observation
         (thumbnails, wantedThumbnails) = ([:], [])
         openFiles = nil  // deletes the readable copies
         store.forget()
+        tree = Tree()
     }
 
     private func open() async {
