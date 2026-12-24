@@ -35,7 +35,7 @@ Do the checks in this order. If streaming fails, stop there, because the player 
 
 ### Locking
 
-1. Open a file on the Mac, and then press Command-L. The preview must close. Look in `~/Library/Containers/<your bundle ID>/Data/tmp/Vault`. It may hold one folder of encrypted `.piece` files, but no file that you can open.
+1. Open a file on the Mac, and then press Command-L. The preview must close. Look in `~/Library/Containers/<your bundle ID>/Data/tmp/Vault`. It may hold one folder of encrypted `.piece` files, but no file that you can open. While files are being added, readable copies of them stay there until they have arrived.
 2. Close the Mac window. The app must stay in the Dock. Click its icon. The app must ask for Touch ID or your PIN.
 3. Open and close **Details**, a document preview, and the file picker. The vault must stay unlocked.
 4. Bring another app to the front, and then lock the screen of the Mac. The vault must be locked when you return. Repeat this with sleep.
@@ -60,18 +60,20 @@ Do the checks in this order. If streaming fails, stop there, because the player 
 
 ### Adding and organizing on the Mac
 
-1. Drop a folder that has subfolders onto the window. Then add one with **Files and Folders** in the Add menu. The same folders must appear in the vault. Drop a file from Finder onto a folder in the vault. It must land in that folder.
-2. While files are being added, open a folder, play a video, and rename a file. All of that must work.
-3. Lock the vault while files are being added, and unlock it later. The files must be there, and the lock screen must not have shown any name.
-4. Turn Wi-Fi off for a minute while a large file is being added. The app must wait, and then carry on from the same place.
-5. Choose **Cancel Import** while a large file is being added. Complete files must stay, and the interrupted one must not appear.
-6. Drag two selected files onto a folder. Check on the iPhone that both moved. Try to drag a file to the desktop. Nothing must arrive there.
-7. Sort by each choice in both directions, and then reopen the app. The choice must remain.
-8. Search for a file inside a folder. The result must show the name of the folder.
-9. Click, Command-click, and right-click a file. They must open it, select it, and show its menu.
-10. Choose **Details** from the menu of a video. Compare the codec, resolution, and bitrate with QuickTime Player.
-11. Rest the pointer on a video thumbnail. It must play from the middle, at double speed and without sound.
-12. Choose **Export Everything**, and then open some of the exported files.
+1. Drop a folder that has subfolders onto the window. Then add one with **Files and Folders** in the Add menu. The same folders must appear in the vault. Drop a file from Finder onto a folder in the vault. It must land in that folder. Drop another one onto the thumbnail of a file. It must land in the open folder.
+2. Add a few photos and videos from your Photos library. All of them must arrive.
+3. While files are being added, open a folder, play a video, and rename a file. All of that must work.
+4. Lock the vault while files are being added, and unlock it later. The files must be there, and the lock screen must not have shown any name.
+5. Turn Wi-Fi off for a minute while a large file is being added. The app must wait, and then carry on from the same place.
+6. Choose **Cancel Import** while a large file is being added. Complete files must stay, and the interrupted one must not appear.
+7. Drag two selected files onto a folder. Check on the iPhone that both moved. Try to drag a file to the desktop. Nothing must arrive there.
+8. Sort by each choice in both directions, and then reopen the app. The choice must remain.
+9. Search for a file inside a folder. The result must show the name of the folder.
+10. Click, Command-click, and right-click a file. They must open it, select it, and show its menu.
+11. Delete a file, restore it, delete it again, and then choose **Delete Forever** in **Recently Deleted**. It must disappear on the iPhone after a refresh.
+12. Choose **Details** from the menu of a video. Compare the codec, resolution, and bitrate with QuickTime Player.
+13. Rest the pointer on a video thumbnail. It must play from the middle, at double speed and without sound.
+14. Choose **Export Everything**, and then open some of the exported files.
 
 ### Player on the iPhone
 
@@ -89,9 +91,10 @@ Do the checks in this order. If streaming fails, stop there, because the player 
 
 Apps that you run from Xcode use CloudKit's development database, which can be erased from the CloudKit Console.
 
-1. Play a video for a minute and close it, so that the database has every record type. Then deploy the schema of your container to production in the CloudKit Console.
-2. Add the key `com.apple.developer.icloud-container-environment` with the value `Production` to both `.entitlements` files.
-3. Run the app again. It starts empty because the two databases are separate.
+1. Finish all the checks above first. They create every record type and field, and production accepts only what was deployed. A missing field makes deleting or resuming fail.
+2. Deploy the schema of your container to production in the CloudKit Console.
+3. Add the key `com.apple.developer.icloud-container-environment` with the value `Production` to both `.entitlements` files.
+4. Run the app again. It starts empty because the two databases are separate.
 
 ## Player shortcuts on the Mac
 
