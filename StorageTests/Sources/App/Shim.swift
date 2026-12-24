@@ -1,5 +1,7 @@
 import Foundation
-extension URL { func startAccessingSecurityScopedResource() -> Bool { false }; func stopAccessingSecurityScopedResource() {} }
+/// Records which dropped files the app has access to, while a test asks for it.
+enum Scoped { static var open: Set<String> = []; static var on = false }
+extension URL { func startAccessingSecurityScopedResource() -> Bool { if Scoped.on { Scoped.open.insert(path) }; return Scoped.on }; func stopAccessingSecurityScopedResource() { Scoped.open.remove(path) } }
 enum Media { case photo, video, audio }
 extension Item { var media: Media? { name.hasSuffix(".jpg") ? .photo : name.hasSuffix(".mp4") ? .video : nil } }
 extension MediaInfo { static func read(_ u: URL) async -> MediaInfo? { u.pathExtension == "mp4" ? MediaInfo(duration: 600, width: 1920, height: 1080, video: "HEVC") : nil } }

@@ -207,4 +207,8 @@ extension T {
   @Test(arguments: [["old": 12.0] as [String: Double], Data("broken".utf8), "text"] as [any Sendable]) func oldLocalDataIsIgnored(old: any Sendable) async throws {
     UserDefaults.standard.set(old, forKey: "positions"); let a = await device(); let v = try await video(a); #expect(a.position(of: v) == nil); a.stopped(v, at: 200, duration: 600); try await wait { onServer(v) == 200 }; #expect(a.position(of: v) == 200 && onServer(v) == 200)
   }
+  @Test func aNewFileThatTheListMissesKeepsItsPosition() async throws {
+    let a = await device(); _ = try await video(a, "old.mp4"); await a.refresh(); let b = await other(); let gate = Gate(); db.onPage = { _ = await gate.wait() }; let refresh = Task { try await a.store.refresh() }; try await wait { gate.count == 1 }
+    db.onPage = nil; let v = try await video(b, "new.mp4"); await b.stopped(v, at: 200, duration: 600).value; await a.store.positions.refresh(); #expect(a.store.positions.all[v.id] != nil); gate.release(); try await refresh.value; await a.store.positions.send(); #expect(onServer(v) == 200)
+  }
 }

@@ -290,4 +290,21 @@ extension T {
     let a = await device(); await a.add([dir.appending(path: "gone.x.txt")], to: ""); let summary = a.message; #expect(summary?.contains("gone.x.txt") == true)
     a.lock(); #expect(showsNoName(a) && a.message == nil); await a.unlock(pin: "123456"); #expect(a.message == summary)
   }
+  @Test func securityAccessLastsUntilTheFilesAreDone() async throws {
+    Scoped.on = true; defer { Scoped.on = false; Scoped.open = [] }
+    let a = await device(); let gate = hold(pieces: true); let trip = try onDisk("Trip/1.txt", "Trip/2.txt").appending(path: "Trip"); let y = try src("y.txt", "1"); let add = Task { await a.add([trip], to: "") }; try await wait { gate.count == 1 }
+    let more = Task { await a.add([y], to: "") }; try await settle(); #expect(Scoped.open == [trip.path, y.path]); letGo(gate); await add.value; await more.value; #expect(Scoped.open.isEmpty)
+  }
+  @Test func aLockForgetsNoTakenNameInAFolder() async throws {
+    let a = await device(); await a.addFolder(named: "d", in: ""); let d = try get(a, "d").id; await a.add([try src("x.txt", "old")], to: d); let gate = hold(pieces: true); let new = try onDisk("x.txt").appending(path: "x.txt")
+    let add = Task { await a.add([new], to: d) }; try await wait { gate.count == 1 }; a.lock(); letGo(gate); await add.value; await a.unlock(pin: "123456"); #expect(paths(a) == ["d", "d/x 2.txt", "d/x.txt"])
+  }
+  @Test func aChangeToTheOriginalDuringAnUploadChangesNothing() async throws {
+    let a = await device(); let x = try bigFile(); let old = try String(contentsOf: x, encoding: .utf8); let gate = hold(pieces: true); let add = Task { await a.add([x], to: "") }; try await wait { gate.count == 1 }
+    let h = try FileHandle(forWritingTo: x); try h.write(contentsOf: Data(String(repeating: "#", count: 40).utf8)); try h.close(); letGo(gate); await add.value; #expect(try await content(a, try get(a, "x.txt")) == old)
+  }
+  @Test func twoEqualNamesWhileLocked() async throws {
+    let a = await device(); let gate = hold(pieces: true); let (x, y) = (try src("x.txt", "1"), try onDisk("x.txt").appending(path: "x.txt")); let add = Task { await a.add([x, y], to: "") }; try await wait { gate.count == 1 }
+    a.lock(); letGo(gate); await add.value; await a.unlock(pin: "123456"); #expect(top(a) == ["x 2.txt", "x.txt"])
+  }
 }

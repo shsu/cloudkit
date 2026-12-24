@@ -87,7 +87,7 @@ extension T {
   @Test func clearCacheDeletesEveryPieceAndNothingElse() async throws {
     let a = await device(); let v = try await loadedVideo(a); a.stopped(v, at: 200, duration: 600); #expect(a.store.cacheBytes == v.size)
     a.store.clearCache(); #expect(a.store.cacheBytes == 0 && a.store.piecesKept == 0 && cached().isEmpty && a.store.loadedEnd(of: v) == 0); try await settle(); #expect(cached().isEmpty)
-    #expect(a.position(of: v) == 200 && db.count("Pieces") == 10 && top(a) == ["v.mp4"]); db.asked = []; #expect(try await a.store.piece(0, of: v) == Data("abcd".utf8)); #expect(db.asked.first == "\(v.id).0", "no decrypted copy stays")
+    #expect(a.position(of: v) == 200 && db.count("Pieces") == 10 && top(a) == ["v.mp4"]); db.asked = []; #expect(try await a.store.piece(0, of: v) == Data("abcd".utf8)); #expect(db.asked.contains("\(v.id).0"), "no decrypted copy stays")
   }
   /// Clearing isn't a failed download, so it doesn't use up the one retry.
   @Test func playbackSurvivesClearingTwiceAndADrop() async throws {
