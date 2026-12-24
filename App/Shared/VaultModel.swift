@@ -106,6 +106,7 @@ import Observation
     }
 
     func show(_ item: Item) async {
+        guard phase == .unlocked else { return }  // locked between the tap and this task
         guard item.media == nil else {
             viewing = item
             return
@@ -124,7 +125,9 @@ import Observation
 
     /// Rows ask one by one as they appear. Waiting a moment turns a screenful into one request.
     func wantThumbnail(_ item: Item) async {
-        guard item.media != nil, thumbnails[item.id] == nil, wantedThumbnails.insert(item.id).inserted, wantedThumbnails.count == 1 else { return }
+        guard phase == .unlocked, item.media != nil, thumbnails[item.id] == nil, wantedThumbnails.insert(item.id).inserted, wantedThumbnails.count == 1 else {
+            return
+        }
         let mine = session
         try? await Task.sleep(for: .milliseconds(80))
         guard mine == session else { return }
@@ -234,7 +237,7 @@ import Observation
             } catch { failed.append("\(url.lastPathComponent): \(error.localizedDescription)") }
         }
         activity = nil
-        guard mine == session else {
+        guard mine == session, phase == .unlocked else {  // Photos can hand over its files after a lock
             if !failed.isEmpty { message = "\(failed.count) of \(urls.count) files weren’t added." }  // no names on the lock screen
             return
         }
@@ -262,12 +265,8 @@ import Observation
             message = error.localizedDescription
             return
         }
-        for (index, entry) in plan.enumerated() {
-            guard mine == session else {
-                message = "The vault locked, so the export stopped after \(index) of \(plan.count) items."
-                activity = nil
-                return
-            }
+        var finished = 0
+        for (index, entry) in plan.enumerated() where mine == session {
             activity = "Exporting \(index + 1) of \(plan.count)…"
             let url = entry.path.reduce(target) { $0.appending(path: $1) }
             do {
@@ -276,7 +275,12 @@ import Observation
                 } else {
                     try await store.download(entry.item, to: url)
                 }
+                finished += 1
             } catch { failed.append("\(entry.path.joined(separator: "/")): \(error.localizedDescription)") }
+        }
+        guard mine == session else {
+            message = "The vault locked, so the export stopped after \(finished) of \(plan.count) items."  // no names on the lock screen
+            return
         }
         activity = nil
         message =

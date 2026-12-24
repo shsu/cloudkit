@@ -5,6 +5,33 @@ import Testing
 
 /// What slow work may still do after a lock, and what it may not do when the vault stays open.
 extension T {
+  // MARK: Names
+
+  @Test func anExportThatEndsAfterALockNamesNothing() async throws {
+    let a = await device(); await a.add([try src("x.txt", "1"), try src("y.txt", "2")], to: ""); let ids = [try get(a, "x.txt").id, try get(a, "y.txt").id]; let gate = Gate()
+    let out = dir.appending(path: "out"); try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true); db.onRead = { _ in _ = await gate.wait() }
+    let export = Task { await a.export(ids, to: out) }; try await wait { gate.count == 1 }; gate.release(); try await wait { gate.count == 1 && a.activity == "Exporting 2 of 2…" }
+    a.lock(); await a.unlock(pin: "123456"); db.onSave = { _ in _ = await gate.wait() }; let new = Task { await a.addFolder(named: "d", in: "") }; try await wait { gate.count == 2 }
+    gate.release(); await export.value; #expect(a.message == "The vault locked, so the export stopped after 1 of 2 items."); #expect(a.activity == "Creating folder…", "the next session's own line stays"); gate.release(); await new.value
+  }
+  /// Photos can take minutes to hand over what was picked, and the vault may lock before that.
+  @Test func filesAddedWhileLockedArriveWithoutTheirNames() async throws {
+    let a = await device(); a.lock(); await a.add([try src("x.txt", "hello"), dir.appending(path: "src")], to: "")
+    #expect(a.message == "1 of 2 files weren’t added." && a.tree.items.isEmpty && a.store.tree.items.isEmpty); await a.unlock(pin: "123456"); #expect(top(a) == ["x.txt"])
+  }
+  /// A tap starts a task, and the vault can lock before the task runs.
+  @Test func aLateTapOpensNothing() async throws {
+    let a = await device(); await a.add([try src("v.mp4", "abcd"), try src("p.jpg", "1")], to: ""); let (v, p) = (try get(a, "v.mp4"), try get(a, "p.jpg")); a.lock()
+    await a.show(v); await a.wantThumbnail(p); #expect(a.viewing == nil && a.thumbnails.isEmpty && db.thumbCalls == 0)
+  }
+  /// The decrypted copy would answer even without the file.
+  @Test func aPieceDecryptedDuringALockIsNotKept() async throws {
+    let a = await device(); let b = VaultModel(store: CloudStore(database: db, folder: dir.appending(path: "cache/b"), pieceSize: 4 << 20, kept: 64, ahead: 32), folder: dir.appending(path: "b")); a.lock(); await b.unlock(pin: "123456")
+    await b.add([try src("v.mp4", String(repeating: "abcd", count: 1 << 20))], to: ""); let v = try get(b, "v.mp4"); _ = try await b.store.piece(0, of: v); await relock(b)
+    let read = Task { try await b.store.piece(0, of: v) }; try await wait { b.store.loadedEnd(of: v) == v.size }; b.lock(); await #expect(throws: VaultError.self, "the lock came while the piece was being decrypted") { try await read.value }
+    await b.unlock(pin: "123456"); for file in cached() { try FileManager.default.removeItem(at: file) }; db.asked = []; _ = try await b.store.piece(0, of: v); #expect(db.asked == ["\(v.id).0"])
+  }
+
   // MARK: Playback in an open vault
 
   @Test func playbackContinuesWhenTheListStartsOver() async throws {

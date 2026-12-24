@@ -220,7 +220,7 @@ enum VaultError: LocalizedError {
             Self.pendingUploads[id] = nil
             // Only the confirmation got lost. If this fails too, the next refresh lists the file.
             if saved == nil { saved = try? await database.record(for: record.recordID) }
-            if let saved, mine == generation { keep(saved) }
+            if let saved, mine == generation, !isLocked { keep(saved) }
         } catch { throw VaultError(error) }
     }
 
