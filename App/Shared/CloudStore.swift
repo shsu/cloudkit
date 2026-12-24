@@ -152,7 +152,8 @@ enum VaultError: LocalizedError {
         for id in cache.keys { discard(id) }
     }
 
-    func refresh() async throws(VaultError) {
+    /// `cleansUp` also deletes what cancelled uploads left behind. That takes time after the last page, and the list can get old meanwhile.
+    func refresh(cleansUp: Bool = true) async throws(VaultError) {
         let mine = listing
         // Picked before the list is read. The list can miss an upload that was still running then.
         let abandoned = Self.pendingUploads.filter { !uploading.contains($0.key) }
@@ -174,7 +175,7 @@ enum VaultError: LocalizedError {
             }
             isComplete = true
             positions.removeDeleted(positioned, listed: tree)
-            await remove(abandoned)
+            if cleansUp { await remove(abandoned) }
         } catch let error as CKError where error.code == .zoneNotFound || error.code == .userDeletedZone {
             guard mine == listing else { return }
             startOver()
@@ -188,7 +189,7 @@ enum VaultError: LocalizedError {
         } catch let error as CKError where error.code == .changeTokenExpired {
             guard mine == listing, token != nil else { return }
             startOver()
-            try await refresh()
+            try await refresh(cleansUp: cleansUp)
         } catch { throw VaultError(error) }
     }
 
@@ -414,13 +415,16 @@ enum VaultError: LocalizedError {
         }
     }
 
-    /// Contents before their folder. Another device can restore it at any moment, so the list is read again before each item.
+    /// Contents before their folder. Another device can restore it at any moment, so the list is read again before each item,
+    /// and nothing may wait between its last page and the deletion.
     func deleteForever(_ id: String) async throws(VaultError) {
         let mine = generation
         while true {
-            try await refresh()
+            let list = listing
+            try await refresh(cleansUp: false)
             guard mine == generation else { return }
             guard isComplete else { throw .changedElsewhere }
+            guard list == listing else { continue }  // the list started over, maybe in another refresh that read it a while ago
             guard let top = tree.items[id] else { return }
             guard top.trashed != nil else { throw .changedElsewhere }
             guard let item = tree.subtree(of: id).first.flatMap({ tree.items[$0] }) else { return }

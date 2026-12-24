@@ -215,6 +215,19 @@ import Testing
     db.onDelete = { await b.restore(d) }; await a.deleteForever(d); #expect(a.message?.contains("changed on another device") == true, "\(a.message ?? "")")
     #expect(db.count("Pieces") == 1 && db.count("Items") == 2 && a.tree.children(of: d.id).count == 1)
   }
+  /// Cleaning up a cancelled upload takes time, and the other Mac can restore the item after the list was read.
+  @Test(arguments: [false, true]) func nothingComesBetweenTheListAndTheDeletion(isExpired: Bool) async throws {
+    let a = await device(); await a.add([try src("x.txt", "hello")], to: ""); let x = try get(a, "x.txt"); await a.moveToTrash(x); let gate = hold(pieces: true); let y = try src("y.txt", "1"); let add = Task { await a.add([y], to: "") }
+    try await wait { gate.count == 1 }; let unread = Gate(); db.onPage = { _ = await unread.wait() }; let old = Task { await a.refresh() }; try await wait { unread.count == 1 }; db.onPage = nil; a.imports.cancel(); letGo(gate); await add.value; unread.release(); await old.value
+    #expect(pending == 1 && db.count("Pieces") == 3, "the refresh began before the cancel"); a.message = nil; if isExpired { db.failNext = .changeTokenExpired }; await a.deleteForever(x)
+    #expect(pending == 1 && db.count("Pieces") == 1 && db.count("Items") == 0 && a.message == nil, "the cleanup waits for the next refresh"); await a.refresh(); #expect(pending == 0 && db.count("Pieces") == 0)
+  }
+  /// Another refresh starts the list over and completes it while Delete Forever still waits for its own page.
+  @Test func aListThatStartedOverHidesNoRestore() async throws {
+    let a = await device(); await a.add([try src("x.txt", "hello")], to: ""); let x = try get(a, "x.txt"); await a.moveToTrash(x); await a.refresh(); let b = await device("b"); let gate = Gate()
+    db.onPage = { _ = await gate.wait() }; let delete = Task { await a.deleteForever(x) }; try await wait { gate.count == 1 }; db.onPage = nil; db.failNext = .changeTokenExpired; try await a.store.refresh(); #expect(a.store.isComplete)
+    await b.restore(x); gate.release(); await delete.value; #expect(a.message?.contains("changed on another device") == true, "\(a.message ?? "")"); #expect(db.count("Pieces") == 2 && db.count("Items") == 1 && top(a) == ["x.txt"])
+  }
   /// The reply to a save can be older than what a refresh found in the meantime.
   @Test func aLateReplyHidesNoRestore() async throws {
     let a = await device(); await a.add([try src("x.txt", "hello")], to: ""); let x = try get(a, "x.txt"); let b = await device("b"); let gate = Gate(); let db = db
