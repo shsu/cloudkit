@@ -23,5 +23,5 @@ nonisolated struct Pieces {
 /// The duration is not a number until the player has read enough of the file.
 nonisolated func skipTarget(from now: Double, by seconds: Double, duration: Double) -> Double {
     let target = max(0, now + seconds)
-    return target
+    return duration.isFinite ? min(target, duration) : target
 }
