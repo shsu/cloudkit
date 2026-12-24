@@ -7,51 +7,57 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		173B6DEE0CCF835C38BD1C36C6597EF0 /* Auth.swift in Sources */ = {isa = PBXBuildFile; fileRef = 978DF2C0DAEAC80523B2CC681EEFB679 /* Auth.swift */; };
-		17806CBD814839641C07EE879DED5850 /* CloudVaultApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B09E65CCB951D45F583AA62762E73FEF /* CloudVaultApp.swift */; };
-		24296A38581F90EF002C9D93BB85FDE5 /* MacBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3F68EB05BC7249B2A97FA6D8DAFE4F9 /* MacBrowser.swift */; platformFilters = (macos, ); };
-		3AB2405467496D46EB74F7A3A571AD54 /* PinLock.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43E846D174489654D9EBC01B48FA0E97 /* PinLock.swift */; };
-		46F4A9080C8DA6BA581589336069C159 /* PhoneBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED4B92EBCB983B60B171B430844396A1 /* PhoneBrowser.swift */; platformFilters = (ios, ); };
-		4E9DE5D18B5DA0CEC9B83C295E23E22A /* VaultModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 693742F5D1E9BF4DD53677269235C0FB /* VaultModel.swift */; };
-		5D2DB7CE117B713E09E6D28BD3DBE972 /* CloudStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 107C691FC32D0B3C945CDBA5C502AD0C /* CloudStore.swift */; };
-		65DBBEB2F3AAFCE651F9A122F59D3F02 /* Tree.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0C3779CA892300605F80055240C18A7 /* Tree.swift */; };
-		67C9ABFC94152F1A89D805B988D08A7C /* Playback.swift in Sources */ = {isa = PBXBuildFile; fileRef = C26F3032BF0294BAD0EB9608C88EC154 /* Playback.swift */; };
-		998A2104779AF1DC947679ECC4B09A13 /* Pieces.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC7E6A607910754D21036DF7F14897C5 /* Pieces.swift */; };
-		A1E75DC877C842221501993510197085 /* OpenFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = B29844ED872443EF28D65A5B805B358E /* OpenFiles.swift */; };
-		AB1147D1B55B99F9FD2A0A9F6DB5333E /* Photos.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A2902CF731C50E5AA92A98D6E1F97AE /* Photos.swift */; };
-		ADFBA3C2666D6067A1029D07ACBBB8D6 /* Screens.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB58CA05E5A5FF85527F1F69B7AA8AD0 /* Screens.swift */; };
-		B5C4EF2A32F2D93D0E7A0E0545196DA4 /* MacPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E79BBA1BB4E6D17FCC77B175E14342C /* MacPlayer.swift */; platformFilters = (macos, ); };
-		C054F9A9AF539ACD4DFC70811F53C3F6 /* Media.swift in Sources */ = {isa = PBXBuildFile; fileRef = D62C821D327535DF5E3A7B53BF9ACC11 /* Media.swift */; };
-		C0F39FC6FE9C95490E4F5E970A7F5AF1 /* PhonePlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 86B77EA6F4EBC839A9BC3CFE5D3E9BA4 /* PhonePlayer.swift */; platformFilters = (ios, ); };
-		F072A5D65734C80C640391CC91EA5DE9 /* MediaInfo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 16659FCEA5901C1B2792A79E71C91337 /* MediaInfo.swift */; };
+		03818EAFF05727CEE9025A296100777E /* Media.swift in Sources */ = {isa = PBXBuildFile; fileRef = D62C821D327535DF5E3A7B53BF9ACC11 /* Media.swift */; };
+		0A33F8087E78F342ACA4EFF035EBF081 /* Screens.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB58CA05E5A5FF85527F1F69B7AA8AD0 /* Screens.swift */; };
+		222248127D92E77750807B5010FD4148 /* Photos.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A2902CF731C50E5AA92A98D6E1F97AE /* Photos.swift */; };
+		2489A2D0C2EA39CED99493CBBC017CE0 /* Pieces.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9045F9F6A618E09EF360553546C00B1F /* Pieces.swift */; };
+		276D37FED3B9C03245BD745B217C11D2 /* Position.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12435C35309454563E7C8B228F532703 /* Position.swift */; };
+		2C487F938E63B575FD30D6631FF42A73 /* Auth.swift in Sources */ = {isa = PBXBuildFile; fileRef = 978DF2C0DAEAC80523B2CC681EEFB679 /* Auth.swift */; };
+		3F60A9A91F8FF088C2408E00F6035FFE /* PhoneBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED4B92EBCB983B60B171B430844396A1 /* PhoneBrowser.swift */; platformFilters = (ios, ); };
+		453B51F4E3342385AB95D54C92465349 /* Tree.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97F71237B2E5171AFCFF1AD25D3B5049 /* Tree.swift */; };
+		49734E8C7E73B617F4CA9A8B3D79DEB1 /* CloudVaultApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B09E65CCB951D45F583AA62762E73FEF /* CloudVaultApp.swift */; };
+		4EEB6A02E7BF49577531976D69F637DF /* PhonePlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 86B77EA6F4EBC839A9BC3CFE5D3E9BA4 /* PhonePlayer.swift */; platformFilters = (ios, ); };
+		66A638275EEB5FA7F70A576B5EE47C44 /* MacBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3F68EB05BC7249B2A97FA6D8DAFE4F9 /* MacBrowser.swift */; platformFilters = (macos, ); };
+		67E710A9F4A607F91A002755142FD512 /* VaultModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 693742F5D1E9BF4DD53677269235C0FB /* VaultModel.swift */; };
+		7E50188AC7633264DB8C77E12E52B824 /* MacPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E79BBA1BB4E6D17FCC77B175E14342C /* MacPlayer.swift */; platformFilters = (macos, ); };
+		7FCC0CD091A8090B7E6CD4BD6366A631 /* IdleLock.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB675CDCE88E4606C38057180D13F7EB /* IdleLock.swift */; };
+		8E1D2A1646F7101A1E75E813C140AD11 /* PinLock.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2873A45BBD0B1F0633FCFB47AAD2DB86 /* PinLock.swift */; };
+		A64E599364A3CDDD1FA9A0B9CF20515C /* Playback.swift in Sources */ = {isa = PBXBuildFile; fileRef = C26F3032BF0294BAD0EB9608C88EC154 /* Playback.swift */; };
+		B67149629979EF0A77E12A57931163DD /* FolderScan.swift in Sources */ = {isa = PBXBuildFile; fileRef = CBA2D1BDC251D4C914774DE28F2115E7 /* FolderScan.swift */; };
+		D24B0DF016BED4932FF64ED885AF74CB /* CloudStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 107C691FC32D0B3C945CDBA5C502AD0C /* CloudStore.swift */; };
+		F95E124BDFD6A9B0ACB4FD7E828D7B7D /* OpenFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = BAF739060DECF663E6E6A2993D29FC1C /* OpenFiles.swift */; };
+		FF49AD0026938F70B0B3265F6FEFB8C5 /* MediaInfo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93770339C2493518B80C85300B5209D5 /* MediaInfo.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		0A2902CF731C50E5AA92A98D6E1F97AE /* Photos.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Photos.swift; sourceTree = "<group>"; };
 		107C691FC32D0B3C945CDBA5C502AD0C /* CloudStore.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CloudStore.swift; sourceTree = "<group>"; };
-		16659FCEA5901C1B2792A79E71C91337 /* MediaInfo.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MediaInfo.swift; sourceTree = "<group>"; };
+		12435C35309454563E7C8B228F532703 /* Position.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Position.swift; sourceTree = "<group>"; };
 		1E79BBA1BB4E6D17FCC77B175E14342C /* MacPlayer.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MacPlayer.swift; sourceTree = "<group>"; };
+		2873A45BBD0B1F0633FCFB47AAD2DB86 /* PinLock.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PinLock.swift; sourceTree = "<group>"; };
 		3A7FE287D94F298AE6EF354831BE6309 /* iOS.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = iOS.entitlements; sourceTree = "<group>"; };
-		43E846D174489654D9EBC01B48FA0E97 /* PinLock.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PinLock.swift; sourceTree = "<group>"; };
 		4B4E3DD63DAE12B512F86EF0B54CBCC1 /* Config.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; path = Config.xcconfig; sourceTree = "<group>"; };
 		4DC5A37856F34F5AE7D26CFDD576AD85 /* CloudVault.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = CloudVault.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		693742F5D1E9BF4DD53677269235C0FB /* VaultModel.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = VaultModel.swift; sourceTree = "<group>"; };
 		86B77EA6F4EBC839A9BC3CFE5D3E9BA4 /* PhonePlayer.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PhonePlayer.swift; sourceTree = "<group>"; };
 		8D8696803847BD5950B98DD090B31A8C /* macOS.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = macOS.entitlements; sourceTree = "<group>"; };
+		9045F9F6A618E09EF360553546C00B1F /* Pieces.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Pieces.swift; sourceTree = "<group>"; };
+		93770339C2493518B80C85300B5209D5 /* MediaInfo.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MediaInfo.swift; sourceTree = "<group>"; };
 		978DF2C0DAEAC80523B2CC681EEFB679 /* Auth.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Auth.swift; sourceTree = "<group>"; };
+		97F71237B2E5171AFCFF1AD25D3B5049 /* Tree.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Tree.swift; sourceTree = "<group>"; };
 		B09E65CCB951D45F583AA62762E73FEF /* CloudVaultApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CloudVaultApp.swift; sourceTree = "<group>"; };
-		B0C3779CA892300605F80055240C18A7 /* Tree.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Tree.swift; sourceTree = "<group>"; };
-		B29844ED872443EF28D65A5B805B358E /* OpenFiles.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = OpenFiles.swift; sourceTree = "<group>"; };
 		B3F68EB05BC7249B2A97FA6D8DAFE4F9 /* MacBrowser.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MacBrowser.swift; sourceTree = "<group>"; };
-		BC7E6A607910754D21036DF7F14897C5 /* Pieces.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Pieces.swift; sourceTree = "<group>"; };
+		BAF739060DECF663E6E6A2993D29FC1C /* OpenFiles.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = OpenFiles.swift; sourceTree = "<group>"; };
 		C26F3032BF0294BAD0EB9608C88EC154 /* Playback.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Playback.swift; sourceTree = "<group>"; };
+		CBA2D1BDC251D4C914774DE28F2115E7 /* FolderScan.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = FolderScan.swift; sourceTree = "<group>"; };
 		D62C821D327535DF5E3A7B53BF9ACC11 /* Media.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Media.swift; sourceTree = "<group>"; };
 		ED4B92EBCB983B60B171B430844396A1 /* PhoneBrowser.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PhoneBrowser.swift; sourceTree = "<group>"; };
 		FB58CA05E5A5FF85527F1F69B7AA8AD0 /* Screens.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Screens.swift; sourceTree = "<group>"; };
+		FB675CDCE88E4606C38057180D13F7EB /* IdleLock.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = IdleLock.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
-		D1F9C40088C41ACBE6BEE5DBD8DCB597 /* Frameworks */ = {
+		03E9BD28CAFF37A3268B2D7DB793E6BE /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -90,6 +96,22 @@
 			path = Shared;
 			sourceTree = "<group>";
 		};
+		5D68DC6CE0F4D83E1FC056ECDD4B2949 /* Core */ = {
+			isa = PBXGroup;
+			children = (
+				CBA2D1BDC251D4C914774DE28F2115E7 /* FolderScan.swift */,
+				FB675CDCE88E4606C38057180D13F7EB /* IdleLock.swift */,
+				93770339C2493518B80C85300B5209D5 /* MediaInfo.swift */,
+				BAF739060DECF663E6E6A2993D29FC1C /* OpenFiles.swift */,
+				9045F9F6A618E09EF360553546C00B1F /* Pieces.swift */,
+				2873A45BBD0B1F0633FCFB47AAD2DB86 /* PinLock.swift */,
+				12435C35309454563E7C8B228F532703 /* Position.swift */,
+				97F71237B2E5171AFCFF1AD25D3B5049 /* Tree.swift */,
+			);
+			name = Core;
+			path = Core/Sources/Core;
+			sourceTree = "<group>";
+		};
 		6AFF5C23707C127446E8D05BEDD704FF /* iPhone */ = {
 			isa = PBXGroup;
 			children = (
@@ -114,7 +136,7 @@
 				7147F383EA0719C76D6DFEC757820CDB /* Products */,
 				4B4E3DD63DAE12B512F86EF0B54CBCC1 /* Config.xcconfig */,
 				2F8BC1CA6B1AB1E910644742A1FA480A /* App */,
-				F7A6D210ADC634D2E6EC649CF1298167 /* Core */,
+				5D68DC6CE0F4D83E1FC056ECDD4B2949 /* Core */,
 			);
 			sourceTree = "<group>";
 		};
@@ -128,29 +150,16 @@
 			path = Mac;
 			sourceTree = "<group>";
 		};
-		F7A6D210ADC634D2E6EC649CF1298167 /* Core */ = {
-			isa = PBXGroup;
-			children = (
-				16659FCEA5901C1B2792A79E71C91337 /* MediaInfo.swift */,
-				B29844ED872443EF28D65A5B805B358E /* OpenFiles.swift */,
-				BC7E6A607910754D21036DF7F14897C5 /* Pieces.swift */,
-				43E846D174489654D9EBC01B48FA0E97 /* PinLock.swift */,
-				B0C3779CA892300605F80055240C18A7 /* Tree.swift */,
-			);
-			name = Core;
-			path = Core/Sources/Core;
-			sourceTree = "<group>";
-		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		F390FE186F5DCF68E96F8B072520A914 /* CloudVault */ = {
+		78ADBD992FF09CD6B411059ABD06E58D /* CloudVault */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = FC1BB1C486E96E954281814655A50B6D /* Build configuration list for PBXNativeTarget "CloudVault" */;
+			buildConfigurationList = 0EE250ECD159A2A33758E9A0FE429739 /* Build configuration list for PBXNativeTarget "CloudVault" */;
 			buildPhases = (
-				EBED3D29AA83008451577DBAFC679FEC /* Sources */,
-				D1F9C40088C41ACBE6BEE5DBD8DCB597 /* Frameworks */,
-				E3C2145578514471AB602C3527040FD2 /* Resources */,
+				CA6FB00C9FE437BAB04F9F2B3A3655AB /* Sources */,
+				03E9BD28CAFF37A3268B2D7DB793E6BE /* Frameworks */,
+				3CE467A4D7260B0718F2105E1E4A5C35 /* Resources */,
 			);
 			buildRules = (
 			);
@@ -185,13 +194,13 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				F390FE186F5DCF68E96F8B072520A914 /* CloudVault */,
+				78ADBD992FF09CD6B411059ABD06E58D /* CloudVault */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
-		E3C2145578514471AB602C3527040FD2 /* Resources */ = {
+		3CE467A4D7260B0718F2105E1E4A5C35 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -201,72 +210,36 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
-		EBED3D29AA83008451577DBAFC679FEC /* Sources */ = {
+		CA6FB00C9FE437BAB04F9F2B3A3655AB /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				173B6DEE0CCF835C38BD1C36C6597EF0 /* Auth.swift in Sources */,
-				5D2DB7CE117B713E09E6D28BD3DBE972 /* CloudStore.swift in Sources */,
-				17806CBD814839641C07EE879DED5850 /* CloudVaultApp.swift in Sources */,
-				C054F9A9AF539ACD4DFC70811F53C3F6 /* Media.swift in Sources */,
-				AB1147D1B55B99F9FD2A0A9F6DB5333E /* Photos.swift in Sources */,
-				67C9ABFC94152F1A89D805B988D08A7C /* Playback.swift in Sources */,
-				ADFBA3C2666D6067A1029D07ACBBB8D6 /* Screens.swift in Sources */,
-				4E9DE5D18B5DA0CEC9B83C295E23E22A /* VaultModel.swift in Sources */,
-				24296A38581F90EF002C9D93BB85FDE5 /* MacBrowser.swift in Sources */,
-				B5C4EF2A32F2D93D0E7A0E0545196DA4 /* MacPlayer.swift in Sources */,
-				46F4A9080C8DA6BA581589336069C159 /* PhoneBrowser.swift in Sources */,
-				C0F39FC6FE9C95490E4F5E970A7F5AF1 /* PhonePlayer.swift in Sources */,
-				F072A5D65734C80C640391CC91EA5DE9 /* MediaInfo.swift in Sources */,
-				A1E75DC877C842221501993510197085 /* OpenFiles.swift in Sources */,
-				998A2104779AF1DC947679ECC4B09A13 /* Pieces.swift in Sources */,
-				3AB2405467496D46EB74F7A3A571AD54 /* PinLock.swift in Sources */,
-				65DBBEB2F3AAFCE651F9A122F59D3F02 /* Tree.swift in Sources */,
+				2C487F938E63B575FD30D6631FF42A73 /* Auth.swift in Sources */,
+				D24B0DF016BED4932FF64ED885AF74CB /* CloudStore.swift in Sources */,
+				49734E8C7E73B617F4CA9A8B3D79DEB1 /* CloudVaultApp.swift in Sources */,
+				03818EAFF05727CEE9025A296100777E /* Media.swift in Sources */,
+				222248127D92E77750807B5010FD4148 /* Photos.swift in Sources */,
+				A64E599364A3CDDD1FA9A0B9CF20515C /* Playback.swift in Sources */,
+				0A33F8087E78F342ACA4EFF035EBF081 /* Screens.swift in Sources */,
+				67E710A9F4A607F91A002755142FD512 /* VaultModel.swift in Sources */,
+				66A638275EEB5FA7F70A576B5EE47C44 /* MacBrowser.swift in Sources */,
+				7E50188AC7633264DB8C77E12E52B824 /* MacPlayer.swift in Sources */,
+				3F60A9A91F8FF088C2408E00F6035FFE /* PhoneBrowser.swift in Sources */,
+				4EEB6A02E7BF49577531976D69F637DF /* PhonePlayer.swift in Sources */,
+				B67149629979EF0A77E12A57931163DD /* FolderScan.swift in Sources */,
+				7FCC0CD091A8090B7E6CD4BD6366A631 /* IdleLock.swift in Sources */,
+				FF49AD0026938F70B0B3265F6FEFB8C5 /* MediaInfo.swift in Sources */,
+				F95E124BDFD6A9B0ACB4FD7E828D7B7D /* OpenFiles.swift in Sources */,
+				2489A2D0C2EA39CED99493CBBC017CE0 /* Pieces.swift in Sources */,
+				8E1D2A1646F7101A1E75E813C140AD11 /* PinLock.swift in Sources */,
+				276D37FED3B9C03245BD745B217C11D2 /* Position.swift in Sources */,
+				453B51F4E3342385AB95D54C92465349 /* Tree.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin XCBuildConfiguration section */
-		35F1B3F25A696FE14C48844A8905DF41 /* Debug */ = {
-			isa = XCBuildConfiguration;
-			baseConfigurationReference = 4B4E3DD63DAE12B512F86EF0B54CBCC1 /* Config.xcconfig */;
-			buildSettings = {
-				CODE_SIGN_ENTITLEMENTS = App/iOS.entitlements;
-				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = App/macOS.entitlements;
-				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
-				ENABLE_HARDENED_RUNTIME = YES;
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_NSFaceIDUsageDescription = "Opens your vault.";
-				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
-				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/Frameworks",
-				);
-				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = (
-					"$(inherited)",
-					"@executable_path/../Frameworks",
-				);
-				MACOSX_DEPLOYMENT_TARGET = 27.0;
-				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = "$(VAULT_BUNDLE_ID)";
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SDKROOT = auto;
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
-				SUPPORTS_MACCATALYST = NO;
-				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
-				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
-				SWIFT_TREAT_WARNINGS_AS_ERRORS = YES;
-				SWIFT_VERSION = 6.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
-			};
-			name = Debug;
-		};
 		521293746868EBBB93D99A20E4FBB342 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -320,6 +293,84 @@
 				SWIFT_VERSION = 5.0;
 			};
 			name = Release;
+		};
+		818967662307024478F32A6B4E2C0AF1 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 4B4E3DD63DAE12B512F86EF0B54CBCC1 /* Config.xcconfig */;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = App/iOS.entitlements;
+				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = App/macOS.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Opens your vault.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 27.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(VAULT_BUNDLE_ID)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = auto;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_TREAT_WARNINGS_AS_ERRORS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		A38126EC2CBD6DD1CA524A686C5C461C /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 4B4E3DD63DAE12B512F86EF0B54CBCC1 /* Config.xcconfig */;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = App/iOS.entitlements;
+				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = App/macOS.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Opens your vault.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 27.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(VAULT_BUNDLE_ID)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = auto;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_TREAT_WARNINGS_AS_ERRORS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
 		};
 		D31D22B83A842E21049174B7E8C82024 /* Debug */ = {
 			isa = XCBuildConfiguration;
@@ -382,62 +433,23 @@
 			};
 			name = Debug;
 		};
-		DC34F6D8B809E56FD2FB7B58B7BE5C99 /* Release */ = {
-			isa = XCBuildConfiguration;
-			baseConfigurationReference = 4B4E3DD63DAE12B512F86EF0B54CBCC1 /* Config.xcconfig */;
-			buildSettings = {
-				CODE_SIGN_ENTITLEMENTS = App/iOS.entitlements;
-				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = App/macOS.entitlements;
-				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
-				ENABLE_HARDENED_RUNTIME = YES;
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_NSFaceIDUsageDescription = "Opens your vault.";
-				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
-				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/Frameworks",
-				);
-				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = (
-					"$(inherited)",
-					"@executable_path/../Frameworks",
-				);
-				MACOSX_DEPLOYMENT_TARGET = 27.0;
-				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = "$(VAULT_BUNDLE_ID)";
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SDKROOT = auto;
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
-				SUPPORTS_MACCATALYST = NO;
-				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
-				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
-				SWIFT_TREAT_WARNINGS_AS_ERRORS = YES;
-				SWIFT_VERSION = 6.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
-			};
-			name = Release;
-		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		0EE250ECD159A2A33758E9A0FE429739 /* Build configuration list for PBXNativeTarget "CloudVault" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				818967662307024478F32A6B4E2C0AF1 /* Release */,
+				A38126EC2CBD6DD1CA524A686C5C461C /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 		B5D91B747705770663C907B2C97FBB01 /* Build configuration list for PBXProject "CloudVault" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				D31D22B83A842E21049174B7E8C82024 /* Debug */,
 				521293746868EBBB93D99A20E4FBB342 /* Release */,
-			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Release;
-		};
-		FC1BB1C486E96E954281814655A50B6D /* Build configuration list for PBXNativeTarget "CloudVault" */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				DC34F6D8B809E56FD2FB7B58B7BE5C99 /* Release */,
-				35F1B3F25A696FE14C48844A8905DF41 /* Debug */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

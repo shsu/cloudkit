@@ -14,7 +14,7 @@
             buildForAnalyzing = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "F390FE186F5DCF68E96F8B072520A914"
+               BlueprintIdentifier = "78ADBD992FF09CD6B411059ABD06E58D"
                BuildableName = "CloudVault.app"
                BlueprintName = "CloudVault"
                ReferencedContainer = "container:CloudVault.xcodeproj">
@@ -30,7 +30,7 @@
       <MacroExpansion>
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "F390FE186F5DCF68E96F8B072520A914"
+            BlueprintIdentifier = "78ADBD992FF09CD6B411059ABD06E58D"
             BuildableName = "CloudVault.app"
             BlueprintName = "CloudVault"
             ReferencedContainer = "container:CloudVault.xcodeproj">
@@ -53,7 +53,7 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "F390FE186F5DCF68E96F8B072520A914"
+            BlueprintIdentifier = "78ADBD992FF09CD6B411059ABD06E58D"
             BuildableName = "CloudVault.app"
             BlueprintName = "CloudVault"
             ReferencedContainer = "container:CloudVault.xcodeproj">
@@ -70,7 +70,7 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "F390FE186F5DCF68E96F8B072520A914"
+            BlueprintIdentifier = "78ADBD992FF09CD6B411059ABD06E58D"
             BuildableName = "CloudVault.app"
             BlueprintName = "CloudVault"
             ReferencedContainer = "container:CloudVault.xcodeproj">
