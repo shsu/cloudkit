@@ -111,7 +111,7 @@ enum VaultError: LocalizedError {
     @ObservationIgnored private var remembersAll = false
     /// The names in each folder, in lowercase, that saves on their way have chosen. They aren't in `tree` yet.
     @ObservationIgnored private var saving: [String: Set<String>] = [:]
-    /// The IDs of what was deleted forever, until the import that runs or the next one ends.
+    /// The IDs of what was deleted forever. A late reply must not bring it back. An ID is never used again, so they stay.
     @ObservationIgnored private var deleted: Set<String> = []
     let positions: Positions
 
@@ -675,7 +675,7 @@ enum VaultError: LocalizedError {
         remember(tree)
     }
 
-    func forgetNames() { (remembered, deleted) = (nil, []) }
+    func forgetNames() { remembered = nil }
 
     private func remember(_ list: Tree) {
         for item in list.items.values where item.trashed == nil { remembered?[item.parent, default: []].insert(item.name.lowercased()) }
@@ -728,7 +728,8 @@ enum VaultError: LocalizedError {
             guard let saved = try results[record.recordID]?.get() else { throw VaultError.cloud("iCloud didn’t confirm the change.") }
             guard !isLocked else { return }
             // If a refresh replaced the record in the meantime, that one can be older or newer than this reply.
-            if records[id] === known { keep(saved) } else { try? await refresh() }
+            // It can also have been deleted since then, and must not come back.
+            if records[id] === known, !deleted.contains(id) { keep(saved) } else { try? await refresh() }
         } catch { throw VaultError(error) }
     }
 

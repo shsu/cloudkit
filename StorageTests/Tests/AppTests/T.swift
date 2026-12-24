@@ -235,6 +235,12 @@ import Testing
     await b.refresh(); await b.restore(x); await a.refresh(); gate.release(); await trash.value; #expect(top(a) == ["x.txt"])
     await a.deleteForever(x); #expect(db.count("Pieces") == 2 && top(a) == ["x.txt"])
   }
+  /// The other Mac deletes a new folder before the reply arrives here. An import can end in between.
+  @Test(arguments: [false, true]) func aLateReplyBringsNoDeletedFolderBack(endsImport: Bool) async throws {
+    let a = await device(); let b = await device("b"); let gate = Gate(); let db = db; db.onReply = { _ in db.onReply = nil; _ = await gate.wait() }; let new = Task { await a.addFolder(named: "d", in: "") }; try await wait { gate.count == 1 }
+    await b.refresh(); let d = try get(b, "d"); try await a.store.refresh(); await b.moveToTrash(d); await b.deleteForever(d); try await a.store.refresh(); if endsImport { await a.add([try src("x.txt", "1")], to: "") }
+    gate.release(); await new.value; #expect(top(a) == (endsImport ? ["x.txt"] : []) && a.store.tree.items.count == (endsImport ? 1 : 0), "\(top(a))")
+  }
   @Test func thumbnailsLoadTogetherAndVanishOnLock() async throws {
     let a = await device(); await a.add([try src("1.jpg", "1"), try src("2.jpg", "2"), try src("3.jpg", "3")], to: ""); let items = a.tree.children(of: "")
     await withTaskGroup(of: Void.self) { g in for i in items { g.addTask { await a.wantThumbnail(i) } } }
