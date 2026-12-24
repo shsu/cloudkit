@@ -65,9 +65,14 @@ final class Playback {
         }
     }
 
-    /// Returns where playback was, or nil if it never began, so that closing early keeps the older position.
+    /// Nil if playback never began, so that closing early keeps the older position.
+    var position: (seconds: Double, duration: Double)? {
+        hasBegun ? player.currentItem.map { (player.currentTime().seconds, $0.duration.seconds) } : nil
+    }
+
+    /// Returns where playback was.
     @discardableResult func stop() -> (seconds: Double, duration: Double)? {
-        let position = hasBegun ? player.currentItem.map { (player.currentTime().seconds, $0.duration.seconds) } : nil
+        let position = self.position
         starting?.cancel()
         hasBegun = false
         player.pause()
@@ -85,27 +90,76 @@ struct PlayerHost<Controls: View>: View {
     @State private var playback: Playback?
 
     var body: some View {
-        ZStack { if let playback { controls(playback.player) } }
-            .onAppear {
-                #if os(iOS)
-                    try? AVAudioSession.sharedInstance().setCategory(.playback)  // heard even when the phone is on silent
-                #endif
-                let new = Playback(item, from: model.store)
-                playback = new
-                model.stopPlayback = { stop(new) }
-                new.begin { _ in model.position(of: item) }
+        ZStack {
+            if let playback {
+                controls(playback.player)
+                    .onReceive(playback.player.publisher(for: \.timeControlStatus).receive(on: DispatchQueue.main)) { _ in follow(playback) }
+                    .onReceive(playback.player.publisher(for: \.currentItem?.status).receive(on: DispatchQueue.main)) { _ in follow(playback) }
+                    .task { await saveEveryMinute(playback) }
             }
-            .onDisappear {
-                if let playback { stop(playback) }
-                playback = nil
-                model.stopPlayback = nil
-            }
+        }
+        .onAppear {
+            #if os(iOS)
+                try? AVAudioSession.sharedInstance().setCategory(.playback)  // heard even when the phone is on silent
+            #endif
+            let new = Playback(item, from: model.store)
+            playback = new
+            model.stopPlayback = { stop(new) }
+            new.begin { _ in model.position(of: item) }
+        }
+        .onDisappear {
+            if let playback { stop(playback) }
+            playback = nil
+            model.stopPlayback = nil
+        }
+    }
+
+    /// Waiting for data counts as playing. Asks the player itself, because an event can arrive after the player has closed.
+    private func follow(_ playback: Playback) {
+        model.playing(playback.player.timeControlStatus != .paused && playback.player.currentItem?.status == .readyToPlay)
+    }
+
+    private func saveEveryMinute(_ playback: Playback) async {
+        while true {
+            do { try await Task.sleep(for: .seconds(60)) } catch { return }
+            if model.isPlaying, let now = playback.position { model.stopped(item, at: now.seconds, duration: now.duration) }
+        }
     }
 
     private func stop(_ playback: Playback) {
-        if let last = playback.stop() { model.stopped(item, at: last.seconds, duration: last.duration) }
+        if let last = playback.stop() {
+            let saving = model.stopped(item, at: last.seconds, duration: last.duration)
+            #if os(iOS)
+                BackgroundTime.hold(until: saving)
+            #else
+                _ = saving
+            #endif
+        }
+        model.playing(false)  // after the save, which counts from now if the video was still playing
     }
 }
+
+#if os(iOS)
+    /// Asks iOS to let the app finish a save, because it can be suspended right after it locks.
+    private final class BackgroundTime {
+        private var id = UIBackgroundTaskIdentifier.invalid
+
+        static func hold(until work: Task<Void, Never>) {
+            let time = BackgroundTime()
+            time.id = UIApplication.shared.beginBackgroundTask { MainActor.assumeIsolated { time.end() } }
+            Task {
+                await work.value
+                time.end()
+            }
+        }
+
+        private func end() {
+            guard id != .invalid else { return }
+            UIApplication.shared.endBackgroundTask(id)
+            id = .invalid
+        }
+    }
+#endif
 
 /// Shows how much is ready to play without a connection.
 struct LoadedBar: View {
