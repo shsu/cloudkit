@@ -22,6 +22,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Lint
         run: swift format lint --strict -r App Core
+      - name: iPhone screens change nothing
+        if: ${{ !cancelled() }}
+        run: scripts/check_iphone.sh
       - name: Core tests
         if: ${{ !cancelled() }}
         run: swift test --package-path Core --parallel
