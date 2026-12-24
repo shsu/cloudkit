@@ -1,0 +1,55 @@
+name: Check
+
+on: push
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash # turns on pipefail, so a failure before a pipe still fails the step
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    container: swift:6.4.1
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Lint
+        run: swift format lint --strict -r App Core
+      - name: Core tests
+        if: ${{ !cancelled() }}
+        run: swift test --package-path Core --parallel
+      - name: Storage tests
+        if: ${{ !cancelled() }}
+        run: swift test --package-path StorageTests
+
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [macOS, iOS Simulator]
+    name: build (${{ matrix.platform }})
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Xcode version
+        run: xcodebuild -version
+      - name: Build
+        run: >
+          xcodebuild build -project CloudVault.xcodeproj -scheme CloudVault
+          -destination 'generic/platform=${{ matrix.platform }}' CODE_SIGNING_ALLOWED=NO 2>&1 | tee build.log
+      - name: List the errors
+        if: failure()
+        run: |
+          errors=$(grep -E '(error|warning): ' build.log | sed "s|$GITHUB_WORKSPACE/||g" | sort -u | head -c 60000)
+          printf '```\n%s\n```\n' "$errors" >> "$GITHUB_STEP_SUMMARY"
+          # One annotation holds them all, because GitHub keeps only 10 for each step.
+          errors=${errors//'%'/%25}
+          echo "::error title=Build errors (${{ matrix.platform }})::${errors//$'\n'/%0A}"
