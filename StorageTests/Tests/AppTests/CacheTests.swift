@@ -110,8 +110,8 @@ extension T {
     try await settle(); #expect(db.asked == ["\(v.id).0"])
   }
   @Test func aFailedExportStopsReadingAhead() async throws {
-    let a = await device(); let v = try await long(a, pieces: 60); a.store.retryDelay = .milliseconds(1); db.failReads = ["\(v.id).0"]; db.onRead = { [db] in if $0.hasSuffix(".0") { db.failReads.insert($0) } }
-    await #expect(throws: VaultError.self) { try await a.store.download(v, to: self.dir.appending(path: "copy")) }; try await settle(); let asked = db.asked.count; try await settle(); #expect(asked <= 9 && db.asked.count == asked)
+    let a = await device(); let v = try await long(a, pieces: 60); a.store.retryDelay = .milliseconds(1); db.failReads = ["\(v.id).0"]; let gate = Gate(); db.onRead = { [db] in if $0.hasSuffix(".0") { db.failReads.insert($0) } else { _ = await gate.wait() } }
+    await #expect(throws: VaultError.self) { try await a.store.download(v, to: self.dir.appending(path: "copy")) }; let asked = db.asked.count; db.onRead = nil; while gate.count > 0 { gate.release() }; try await settle(); #expect(asked <= 9 && db.asked.count == asked)
   }
 
   /// Interrupts reads at any point, also while a file is being written, and then compares the count, the space and the files.
@@ -144,13 +144,24 @@ extension T {
   /// `room` is what the cache may use before the device has less than 5 GB left.
   @Test func lowSpaceEvictsThenStopsAndContinuesWhenSpaceIsBack() async throws {
     let a = await device(); let old = try await long(a, pieces: 10); await a.add([try src("w.mp4", String(repeating: "abcd", count: 30))], to: ""); let v = try get(a, "w.mp4"); a.store.retryDelay = .milliseconds(50)
-    var room: Int64 = 48, checks = 0; a.store.freeSpace = { checks += 1; return 5 << 30 + room - a.store.cacheBytes }
+    var room: Int64 = 48, checks = 0; a.store.spaceAge = .zero; a.store.freeSpace = { checks += 1; return 5 << 30 + room - a.store.cacheBytes }
     for i in 0..<10 { _ = try await a.store.piece(i, of: old) }; #expect(a.store.piecesKept == 10); _ = try await a.store.piece(0, of: v); try await wait { a.store.loadedEnd(of: v) >= 48 && !a.isLoadingAhead }
     try await settle(); let held = a.store.piecesKept; #expect((12...16).contains(held), "\(held) pieces, and at most the 4 that were on their way go over"); #expect(a.store.loadedEnd(of: v) == Int64(held) * 4, "all of the other video went first")
     checks = 0; try await settle(); #expect(checks <= 4 && a.store.piecesKept == held && !a.isLoadingAhead, "it waits between checks")
     room = 0; for i in 0..<30 { #expect(try await a.store.piece(i, of: v) == Data("abcd".utf8)) }; #expect(a.store.piecesKept <= 5, "only what is about to play or still on its way")
     _ = try await a.store.piece(0, of: v); try await settle(); #expect(a.store.loadedEnd(of: v) < v.size); room = 1 << 20; try await wait { a.store.loadedEnd(of: v) == v.size }; #expect(a.store.loadedEnd(of: v) == v.size, "nothing asked for a piece")
     a.store.stopReadingAhead(); room = 0; checks = 0; try await settle(); #expect(checks == 0, "a closed video checks nothing")
+  }
+  /// Reading the free space takes a while on the main thread. The space is right for what the cache held at the reading.
+  @Test func oneReadingOfTheSpaceServesManyPieces() async throws {
+    let a = await device(); let v = try await long(a, pieces: 30); var checks = 0, free: Int64 = 5 << 30 + 40; a.store.retryDelay = .milliseconds(50); a.store.freeSpace = { checks += 1; return free }
+    _ = try await a.store.piece(0, of: v); try await wait { a.store.piecesKept >= 10 }; try await settle(); #expect((11...15).contains(a.store.piecesKept), "what the pieces took since then counts"); #expect(checks == 1)
+    a.store.clearCache(); _ = try await a.store.piece(20, of: v); try await wait { a.store.loadedEnd(of: v) == v.size }; #expect(a.store.loadedEnd(of: v) == v.size, "what was deleted since then counts too"); #expect(checks == 1)
+    a.store.spaceAge = .milliseconds(20); free = 1 << 40; _ = try await a.store.piece(0, of: v); try await wait { a.store.loadedEnd(of: v) == v.size }; #expect(checks > 1 && a.store.loadedEnd(of: v) == v.size)
+  }
+  @Test(arguments: [(5 << 30, 10), (5 << 30 - 1, 1)] as [(Int64, Int64)]) func exactlyFiveGigabytesFreeIsEnough(free: Int64, pieces: Int64) async throws {
+    let a = await device(); let v = try await long(a, pieces: 10); a.store.spaceAge = .zero; a.store.freeSpace = { free }
+    _ = try await a.store.piece(0, of: v); try await wait { a.store.loadedEnd(of: v) == pieces * 4 }; try await settle(); #expect(a.store.loadedEnd(of: v) == pieces * 4)
   }
 
   // MARK: Model

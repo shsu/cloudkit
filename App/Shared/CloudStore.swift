@@ -96,6 +96,10 @@ enum VaultError: LocalizedError {
         let values = try? URL.temporaryDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
         return values?.volumeAvailableCapacityForImportantUsage ?? .max
     }
+    /// How long a reading of the free space counts, because reading it holds up the main thread.
+    var spaceAge = Duration.seconds(5)
+    /// The last reading, and the space that the cache used then.
+    @ObservationIgnored private var space: (read: ContinuousClock.Instant, free: Int64, cached: Int64)?
     var piecesKept: Int { cache.count }
     private var uploading: Set<String> = []
 
@@ -474,23 +478,22 @@ enum VaultError: LocalizedError {
 
     /// Evicts until 5 GB are free. False if that isn't possible.
     @discardableResult private func makeRoom() -> Bool {
-        var free = freeSpace()
-        while free < 5 << 30 {
-            guard let size = evict() else { return false }
-            free += Int64(size)
-        }
+        let now = ContinuousClock.now
+        let last = space.flatMap { now - $0.read < spaceAge ? $0 : nil } ?? (read: now, free: freeSpace(), cached: cacheBytes)
+        space = last
+        while last.free - (5 << 30) < cacheBytes - last.cached { guard evict() else { return false } }
         return true
     }
 
-    /// Deletes the piece unused for longest and returns its size. Leaves pieces that are about to play or still loading.
-    @discardableResult private func evict() -> Int? {
+    /// Deletes the piece unused for longest, or returns false if there is none. Leaves pieces that are about to play or still loading.
+    @discardableResult private func evict() -> Bool {
         let (item, first, ahead) = lastRead.map { ($0.item.id, $0.index, $0.ahead) } ?? ("", 0, 0)
         let old = cache.lazy.filter { id, piece in
             piece.file != nil && !(first <= id.index && id.index <= first + ahead && id.item == item)
         }.min { $0.value.used < $1.value.used }
-        guard let old else { return nil }
+        guard let old else { return false }
         discard(old.key)
-        return old.value.size
+        return true
     }
 
     /// Takes a piece out of the cache. A download that still runs notices, and deletes its own file.
