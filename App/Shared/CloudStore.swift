@@ -94,12 +94,14 @@ enum VaultError: LocalizedError {
     }
     var piecesKept: Int { cache.count }
     private var uploading: Set<String> = []
+    let positions: Positions
 
     init(
         database: CKDatabase = CKContainer.default().privateCloudDatabase, folder: URL = .temporaryDirectory.appending(path: "Vault"),
         pieceSize: Int64 = 4 << 20, kept: Int = 2560, ahead: Int = 2304
     ) {  // 10 GB kept, 9 GB of it ahead
         self.database = database
+        positions = Positions(database: database)
         self.folder = folder
         self.pieceSize = pieceSize
         (self.kept, self.ahead) = (kept, ahead)
@@ -125,6 +127,7 @@ enum VaultError: LocalizedError {
         let mine = generation
         // Picked before the list is read. The list can miss an upload that was still running then.
         let abandoned = Self.pendingUploads.filter { !uploading.contains($0.key) }
+        let positioned = positions.ids
         do {
             var more = true
             while more {
@@ -139,6 +142,7 @@ enum VaultError: LocalizedError {
                 token = page.changeToken
                 more = page.moreComing
             }
+            positions.removeDeleted(positioned, listed: tree)
             await remove(abandoned)
         } catch let error as CKError where error.code == .zoneNotFound || error.code == .userDeletedZone {
             guard mine == generation else { return }
@@ -315,6 +319,7 @@ enum VaultError: LocalizedError {
             do {
                 // Contents first. If this stops halfway, the item is still listed and can be deleted again.
                 try await delete(pieceIDs(item.id, count: item.isFolder ? 0 : Pieces(fileSize: item.size, pieceSize: item.pieceSize).count))
+                if !item.isFolder { positions.delete(item.id) }
                 try await delete([CKRecord.ID(recordName: item.id, zoneID: zone.zoneID)])
             } catch { throw VaultError(error) }
             if mine == generation { drop(item.id) }

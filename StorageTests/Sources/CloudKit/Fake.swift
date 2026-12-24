@@ -26,26 +26,32 @@ public final class CKDatabase: @unchecked Sendable {
   public func names(_ zone: String) -> [String] { q.withLock { rec.keys.filter { $0.zoneID.n == zone }.map(\.recordName).sorted() } }
   public init() {}
   func enter() async throws { try await Task.sleep(for: delay); if let f = q.withLock({ let f = failNext; failNext = nil; return f }) { throw CKError(f) } }
-  public func save(_ z: CKRecordZone) async throws -> CKRecordZone { q.withLock { _ = zones.insert(z.zoneID) }; return z }
+  /// Errors for everything in a zone, and a wait or an error before its changes are read. Both take the name of the zone.
+  public var broken: [String: CKError.Code] = [:]; public var onChanges: (@Sendable (String) async throws -> Void)?
+  func check(_ zone: CKRecordZone.ID?) throws { if offline { throw CKError(.networkUnavailable) }; if let zone, let code = q.withLock({ broken[zone.n] }) { throw CKError(code) } }
+  public func value(_ zone: String, _ name: String, _ key: String) -> Any? { q.withLock { rec.values.first { $0.0.recordID.zoneID.n == zone && $0.0.recordID.recordName == name }?.0.v["e." + key] } }
+  public func hasZone(_ name: String) -> Bool { q.withLock { zones.contains { $0.n == name } } }
+  public func removeZone(_ name: String) { q.withLock { zones = zones.filter { $0.n != name }; rec = rec.filter { $0.key.zoneID.n != name }; gone.removeAll { $0.0.zoneID.n == name } } }
+  public func save(_ z: CKRecordZone) async throws -> CKRecordZone { try check(z.zoneID); q.withLock { _ = zones.insert(z.zoneID) }; return z }
   public func recordZoneChanges(inZoneWith: CKRecordZone.ID, since: CKServerChangeToken?, desiredKeys: [String]?, resultsLimit: Int?) async throws -> (modificationResultsByID: [CKRecord.ID: Result<RecordZoneChange.Modification, any Error>], deletions: [RecordZoneChange.Deletion], changeToken: CKServerChangeToken, moreComing: Bool) {
-    try await enter(); return try q.withLock { guard zones.contains(inZoneWith) else { throw CKError(.zoneNotFound) }
+    if let h = onChanges { try await h(inZoneWith.n) }; try await enter(); try check(inZoneWith); return try q.withLock { guard zones.contains(inZoneWith) else { throw CKError(.zoneNotFound) }
       let s = since?.v ?? 0; let all = rec.values.filter { $0.1 > s && $0.0.recordID.zoneID == inZoneWith }.sorted { $0.1 < $1.1 }; let page = all.prefix(pageSize); let more = all.count > page.count
       let t = more ? page.last!.1 : clock
       let m = page.map { r, _ -> (CKRecord.ID, Result<RecordZoneChange.Modification, any Error>) in let c = r.copy() as! CKRecord; c.v = c.v.filter { k, _ in desiredKeys!.contains(k.replacingOccurrences(of: "e.", with: "")) }; return (r.recordID, .success(.init(record: c))) }
       return (Dictionary(uniqueKeysWithValues: m), gone.filter { $0.1 > s && $0.1 <= t && $0.0.zoneID == inZoneWith }.map { .init(recordID: $0.0) }, CKServerChangeToken(t), more) } }
   public func modifyRecords(saving: [CKRecord], deleting: [CKRecord.ID], savePolicy: CKModifyRecordsOperation.RecordSavePolicy, atomically: Bool) async throws -> (saveResults: [CKRecord.ID: Result<CKRecord, any Error>], deleteResults: [CKRecord.ID: Result<Void, any Error>]) {
-    q.withLock { if !saving.isEmpty { saveTimes.append(.now) } }; try await enter(); if let r = saving.first, let h = onSave { await h(r.recordID.recordName) }; if offline { throw CKError(.networkUnavailable) }; if !saving.isEmpty, !failSaves.isEmpty { throw failSaves.removeFirst() }; if !deleting.isEmpty, let h = onDelete { onDelete = nil; await h() }; let out = try q.withLock { () -> (saveResults: [CKRecord.ID: Result<CKRecord, any Error>], deleteResults: [CKRecord.ID: Result<Void, any Error>]) in var s: [CKRecord.ID: Result<CKRecord, any Error>] = [:]; var d: [CKRecord.ID: Result<Void, any Error>] = [:]
+    q.withLock { if !saving.isEmpty { saveTimes.append(.now) } }; try await enter(); if let r = saving.first, let h = onSave { await h(r.recordID.recordName) }; try check(saving.first?.recordID.zoneID ?? deleting.first?.zoneID); if !saving.isEmpty, !failSaves.isEmpty { throw failSaves.removeFirst() }; if !deleting.isEmpty, let h = onDelete { onDelete = nil; await h() }; let out = try q.withLock { () -> (saveResults: [CKRecord.ID: Result<CKRecord, any Error>], deleteResults: [CKRecord.ID: Result<Void, any Error>]) in var s: [CKRecord.ID: Result<CKRecord, any Error>] = [:]; var d: [CKRecord.ID: Result<Void, any Error>] = [:]
       for r in saving { guard zones.contains(r.recordID.zoneID) else { throw CKError(.zoneNotFound) }; if let f = failSaving, r.recordID.recordName.hasSuffix(f) { failSaving = nil; throw CKError(.networkFailure) }; let old = rec[r.recordID]?.0
         if old == nil, r.tag != 0 { s[r.recordID] = .failure(CKError(.unknownItem)); continue }
         if let old, old.tag != r.tag { s[r.recordID] = .failure(CKError(.serverRecordChanged)); continue }
         clock += 1; let n = (old?.copy() as? CKRecord) ?? CKRecord(recordType: "", recordID: r.recordID); for k in r.changed { n.v[k] = r.v[k] }
         if let a = n.v["file"] as? CKAsset, r.changed.contains("file") { n.v["file"] = try Data(contentsOf: a.fileURL!) }
         n.tag = clock; n.changed = []; n.creationDate = n.creationDate ?? .now; rec[r.recordID] = (n, clock); s[r.recordID] = .success(n.copy() as! CKRecord) }
-      for i in deleting { clock += 1; if rec.removeValue(forKey: i) != nil { gone.append((i, clock)); d[i] = .success(()) } else { d[i] = .failure(CKError(.unknownItem)) } }
+      for i in deleting { guard zones.contains(i.zoneID) else { throw CKError(.zoneNotFound) }; clock += 1; if rec.removeValue(forKey: i) != nil { gone.append((i, clock)); d[i] = .success(()) } else { d[i] = .failure(CKError(.unknownItem)) } }
       return (s, d) }; if losePieceReply, saving.first?.recordID.zoneID.n == "Pieces" { losePieceReply = false; throw CKError(.serverResponseLost) }
     if conflictsThrow, out.saveResults.values.contains(where: { if case .failure = $0 { true } else { false } }) { var e = CKError(.partialFailure); e.partialErrorsByItemID = Dictionary(uniqueKeysWithValues: saving.enumerated().map { ($1.recordID, $0 == 0 ? CKError(.serverRecordChanged) : CKError(.batchRequestFailed)) }); throw e }
     if loseReply, saving.first?.recordID.zoneID.n == "Items" { loseReply = false; throw CKError(.networkFailure) }; return out }
-  public func records(for ids: [CKRecord.ID], desiredKeys: [String]? = nil) async throws -> [CKRecord.ID: Result<CKRecord, any Error>] { try await enter(); return q.withLock { thumbCalls += 1; return Dictionary(uniqueKeysWithValues: ids.compactMap { i in rec[i].map { (i, .success($0.0.copy() as! CKRecord)) } }) } }
+  public func records(for ids: [CKRecord.ID], desiredKeys: [String]? = nil) async throws -> [CKRecord.ID: Result<CKRecord, any Error>] { try await enter(); try check(ids.first?.zoneID); return q.withLock { thumbCalls += 1; return Dictionary(uniqueKeysWithValues: ids.map { i in (i, rec[i].map { .success($0.0.copy() as! CKRecord) } ?? .failure(CKError(.unknownItem))) }) } }
   /// Errors for the next saves, in order. `conflictsThrow` reports a refused batch as one thrown error that names the first record and marks the rest as failed with it.
   public var failSaves: [CKError] = []; public var losePieceReply = false; public var conflictsThrow = false; public var saveTimes: [ContinuousClock.Instant] = []
   public var asked: [String] = []; public var offline = false; public var busiest = 0; var busy = 0; public var failReads: Set<String> = []
