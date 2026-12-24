@@ -6,7 +6,18 @@ struct MediaView: View {
     @Bindable var model: VaultModel
     let item: Item
 
-    private var photos: [Item] { model.tree.children(of: item.parent).filter { $0.media == .photo } }
+    @AppStorage("sortKey") private var key = SortKey.name
+    @AppStorage("sortDescending") private var descending = false
+
+    private var photos: [Item] { model.tree.children(of: item.parent, by: key, descending: descending).filter { $0.media == .photo } }
+    /// The iPhone player draws its own Close button.
+    private var showsClose: Bool {
+        #if os(iOS)
+            item.media == .photo
+        #else
+            true
+        #endif
+    }
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
@@ -16,11 +27,13 @@ struct MediaView: View {
             } else {
                 PlayerView(model: model, item: item)
             }
-            Button("Close", systemImage: "xmark") { model.viewing = nil }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.bordered)
-                .keyboardShortcut(.cancelAction)
-                .padding()
+            if showsClose {
+                Button("Close", systemImage: "xmark") { model.viewing = nil }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.bordered)
+                    .keyboardShortcut(.cancelAction)
+                    .padding()
+            }
         }
         .environment(\.colorScheme, .dark)
     }
