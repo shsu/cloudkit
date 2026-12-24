@@ -1,3 +1,4 @@
+import CoreTransferable
 import PhotosUI
 import QuickLook
 import SwiftUI
@@ -24,11 +25,9 @@ struct BrowserView: View {
                 }
         }
         .safeAreaInset(edge: .bottom) {
-            if let activity = model.activity {
-                HStack {
-                    ProgressView().controlSize(.small)
-                    Text(activity)
-                }.padding(8).background(.bar, in: .capsule).padding(.bottom, 8)
+            VStack(spacing: 0) {
+                if let activity = model.activity { ProgressLine(text: activity) }
+                if let progress = model.imports.progress { ProgressLine(text: progress, cancel: model.imports.cancel) }
             }
         }
         .quickLookPreview($model.preview)
@@ -53,6 +52,43 @@ struct BrowserView: View {
         }
         .overlay { if model.tree.trash.isEmpty { ContentUnavailableView("Nothing Deleted", systemImage: "trash") } }
         .navigationTitle("Recently Deleted")
+    }
+}
+
+private struct ProgressLine: View {
+    let text: String
+    var cancel: (() -> Void)?
+
+    var body: some View {
+        HStack {
+            ProgressView().controlSize(.small)
+            Text(text).monospacedDigit()
+            if let cancel { Button("Cancel Import", action: cancel) }
+        }
+        .padding(8)
+        .background(.bar, in: .capsule)
+        .padding(.bottom, 8)
+    }
+}
+
+/// An item of the vault while it is dragged. It holds no name, and other apps can't see it.
+nonisolated struct DraggedItem: Codable, Identifiable, Transferable {
+    let id: String
+
+    static var transferRepresentation: some TransferRepresentation {
+        // A type of our own would need an entry in Info.plist.
+        CodableRepresentation(contentType: .json).visibility(.ownProcess)
+    }
+}
+
+/// What can land on a folder. One type for both, so that a file from Finder doesn't have to find its way past the folder to the grid.
+nonisolated enum Dropped: Transferable {
+    case file(URL)
+    case item(DraggedItem)
+
+    static var transferRepresentation: some TransferRepresentation {
+        ProxyRepresentation(importing: { (file: URL) in Dropped.file(file) })
+        ProxyRepresentation(importing: { (item: DraggedItem) in Dropped.item(item) })
     }
 }
 
@@ -87,14 +123,15 @@ private struct FolderView: View {
 
     var body: some View {
         FolderGrid(model: model, folder: id, listed: keepSelection, cell: cell)
+            .dragContainer(for: DraggedItem.self) { ids in ids.map { DraggedItem(id: $0) } }
+            .dragContainerSelection(Array(selection))
             .dropDestination(for: URL.self) { urls, _ in
                 Task { await model.add(urls, to: id) }
-                return true
             }
             .toolbar {
                 Menu("Add", systemImage: "plus") {
                     Button("Photos and Videos…") { pickingPhotos = true }
-                    Button("Files…") { (pick, picking) = (.add, true) }
+                    Button("Files and Folders…") { (pick, picking) = (.add, true) }
                 }
                 .disabled(model.activity != nil)
                 Menu("More", systemImage: "ellipsis.circle") {
@@ -130,7 +167,7 @@ private struct FolderView: View {
                 picked = []
                 Task { await addPhotos(items) }
             }
-            .fileImporter(isPresented: $picking, allowedContentTypes: isAdding ? [.data] : [.folder], allowsMultipleSelection: isAdding) { result in
+            .fileImporter(isPresented: $picking, allowedContentTypes: isAdding ? [.data, .folder] : [.folder], allowsMultipleSelection: isAdding) { result in
                 guard case .success(let urls) = result else { return }
                 Task {
                     switch pick {
@@ -160,15 +197,38 @@ private struct FolderView: View {
     private func endSelection() { (isSelecting, selection) = (false, []) }
 
     private func cell(_ item: Item, _ folderPath: String?) -> some View {
-        // Folders, photos and recordings open during an upload. Other files wait, because both use the same progress line.
-        Button {
-            tap(item)
-        } label: {
-            MacCell(model: model, item: item, path: folderPath, isSelected: selection.contains(item.id))
+        // Files that aren't media wait for the work in the progress line, because opening them uses the same line. An import has its own.
+        let isWaiting = model.activity != nil && item.media == nil && !item.isFolder && !isSelecting
+        // Not a button, because a button on the Mac keeps the drag for itself.
+        return MacCell(model: model, item: item, path: folderPath, isSelected: selection.contains(item.id))
+            .opacity(isWaiting ? 0.5 : 1)
+            .onTapGesture { if !isWaiting { tap(item) } }
+            .focusable(interactions: .activate)
+            .onKeyPress(.space) {
+                if !isWaiting { tap(item) }
+                return .handled
+            }
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { if !isWaiting { tap(item) } }
+            .draggable(containerItemID: item.id)
+            .dropDestination(for: Dropped.self, isEnabled: item.isFolder) { dropped, _ in drop(dropped, on: item) }
+            .contextMenu { menu(item) }
+    }
+
+    /// Moves items of the vault into the folder, and adds files from Finder to it.
+    private func drop(_ dropped: [Dropped], on folder: Item) {
+        var (files, ids): ([URL], Set<String>) = ([], [])
+        for one in dropped {
+            switch one {
+            case .file(let file): files.append(file)
+            case .item(let item): ids.insert(item.id)
+            }
         }
-        .buttonStyle(.plain)
-        .disabled(model.activity != nil && item.media == nil && !item.isFolder && !isSelecting)
-        .contextMenu { menu(item) }
+        if !files.isEmpty { Task { await model.add(files, to: folder.id) } }
+        // For example, a folder can't go into itself. After a lock, nothing can.
+        guard !ids.isEmpty, model.tree.moveTargets(for: ids).contains(where: { $0.id == folder.id }) else { return }
+        if ids == selection { endSelection() }
+        Task { await model.move(ids, to: folder.id) }
     }
 
     @ViewBuilder private func menu(_ item: Item) -> some View {
@@ -190,10 +250,7 @@ private struct FolderView: View {
     private func addPhotos(_ items: [PhotosPickerItem]) async {
         var files: [URL] = []
         for item in items { if let media = try? await item.loadTransferable(type: PickedMedia.self) { files.append(media.file) } }
-        await model.addPicked(files, to: id)
-        if files.count < items.count, model.phase == .unlocked {
-            model.message = "\(items.count - files.count) of \(items.count) couldn’t be read from Photos.\n" + (model.message ?? "")
-        }
+        await model.addPicked(files, missing: items.count - files.count, to: id)
     }
 
     private func export(_ ids: [String]) { (pick, picking) = (.export(ids), true) }
