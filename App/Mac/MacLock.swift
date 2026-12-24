@@ -33,6 +33,9 @@ final class MacLock: NSObject, NSApplicationDelegate {
         if QLPreviewPanel.sharedPreviewPanelExists() { QLPreviewPanel.shared()?.close() }
     }
 
+    /// Touch ID can still succeed after the window has closed, and would open a vault that nobody sees.
+    private var hasNoWindow: Bool { !NSApp.isHidden && !vaultWindows.allObjects.contains { $0.isVisible || $0.isMiniaturized } }
+
     /// Locks after 5 minutes without keyboard or mouse use anywhere on the Mac, and without playback.
     private func lockWhenIdle() async {
         guard let anyInput = CGEventType(rawValue: ~0) else { return }
@@ -40,7 +43,7 @@ final class MacLock: NSObject, NSApplicationDelegate {
         while !Task.isCancelled {
             let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: anyInput)
             let sincePlayback = model.lastPlayed.map { Date.now.timeIntervalSince($0) }
-            if IdleLock.shouldLock(idle: idle, isPlaying: model.isPlaying, sincePlayback: sincePlayback) { lock() }
+            if hasNoWindow || IdleLock.shouldLock(idle: idle, isPlaying: model.isPlaying, sincePlayback: sincePlayback) { lock() }
             try? await Task.sleep(for: .seconds(10))
         }
     }
