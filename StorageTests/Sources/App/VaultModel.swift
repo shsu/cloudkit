@@ -1,1 +1,1 @@
-../../../App/VaultModel.swift
+../../../App/Shared/VaultModel.swift
