@@ -203,12 +203,15 @@ import Observation
     var continueWatching: [(item: Item, left: Double)] { tree.continueWatching(store.positions.all) }
 
     /// The player calls this when it closes, when the vault locks, and once a minute while it plays.
+    /// A time that isn't a number changes nothing.
     /// The save goes on after a lock. The task ends when iCloud has it or can't be reached.
     @discardableResult func stopped(_ item: Item, at seconds: Double, duration: Double) -> Task<Void, Never> {
+        // One that plays is newer than any earlier stop, even one from a device with a wrong clock.
         // A video that stayed paused counts from its pause, so it doesn't replace what another device played since.
-        let saved = isPlaying ? .now : lastPlayed ?? .now
+        let known = store.positions.all[item.id]?.saved ?? .distantPast
+        let saved = isPlaying ? max(.now, known + 0.001) : lastPlayed ?? .now
         // Only a complete list tells that the file was deleted. The next one removes the position if it was.
-        if store.tree.items[item.id] != nil || !store.isComplete {
+        if seconds.isFinite, store.tree.items[item.id] != nil || !store.isComplete {
             store.positions.save(Position(seconds: seconds, duration: duration, saved: saved), for: item.id)
         }
         return Task { await store.positions.send() }

@@ -178,6 +178,15 @@ extension T {
 
   // MARK: Values
 
+  /// Another device had a wrong clock.
+  @Test func aPositionFromTheFutureDoesNotBlockLaterStops() async throws {
+    let a = await device(); let v = try await video(a); let future = Date.now + 3600; a.store.positions.save(Position(seconds: 100, duration: 600, saved: future), for: v.id)
+    a.playing(true); for seconds in [200.0, 300] { await a.stopped(v, at: seconds, duration: 600).value; #expect(a.position(of: v) == seconds && onServer(v) == seconds) }
+    a.playing(false); await a.stopped(v, at: 400, duration: 600).value; #expect(a.position(of: v) == 300, "a paused video keeps the time of its pause")
+  }
+  @Test(arguments: [Double.nan, .infinity]) func aStopAtAnUnknownTimeKeepsThePosition(seconds: Double) async throws {
+    let a = await device(); let v = try await video(a); await a.stopped(v, at: 200, duration: 600).value; await a.stopped(v, at: seconds, duration: 600).value; #expect(a.position(of: v) == 200 && onServer(v) == 200)
+  }
   @Test func anUnknownLengthStillContinues() async throws {
     let a = await device(); let v = try await video(a); let b = await other(); a.stopped(v, at: 200, duration: .nan); #expect(a.position(of: v) == 200 && a.continueWatching.isEmpty); try await wait { onServer(v) == 200 }; #expect(db.value("Positions", v.id, "duration") as? Double == 0)
     await b.refresh(); #expect(b.position(of: v) == 200 && b.continueWatching.isEmpty)
