@@ -69,6 +69,8 @@ struct FolderGrid<Cell: View>: View {
     var minimum: CGFloat = 104
     /// Shown in an empty folder.
     var hint: Text?
+    /// Rows above the grid. A search hides them.
+    var rows: [ItemRow] = []
     /// Gets the IDs in the grid, and whether a search just began or ended.
     var listed: (_ ids: Set<String>, _ isNewPlace: Bool) -> Void = { _, _ in }
     /// Gets a folder path only for a search result.
@@ -83,6 +85,7 @@ struct FolderGrid<Cell: View>: View {
         let listing = Listing(
             items: model.tree.items, text: text.trimmingCharacters(in: .whitespacesAndNewlines), key: key, descending: descending)
         ScrollView {
+            if !listing.isSearch { ForEach(rows) { $0 } }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: minimum), spacing: 12)], spacing: 16) {
                 ForEach(found ?? [], id: \.item.id) { cell($0.item, $0.path) }
             }
@@ -152,6 +155,90 @@ struct ClearCacheButton: View {
     }
 }
 
+struct FavoriteButton: View {
+    let model: VaultModel
+    let item: Item
+
+    var body: some View {
+        let isFavorite = model.isFavorite(item)
+        Button(isFavorite ? "Remove from Favorites" : "Add to Favorites", systemImage: isFavorite ? "heart.fill" : "heart") {
+            Task { await model.toggleFavorite(item) }
+        }
+    }
+}
+
+/// A line of files to open with one click, such as the favorites. An empty one takes no space.
+struct ItemRow: View, Identifiable {
+    let model: VaultModel
+    let title: String
+    /// The caption is the second line, such as the time left.
+    let entries: [(item: Item, caption: String?)]
+    nonisolated var id: String { title }
+
+    var body: some View {
+        if !entries.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(title).font(.headline).accessibilityAddTraits(.isHeader).padding(.horizontal)
+                ScrollView(.horizontal) {
+                    LazyHStack(alignment: .top, spacing: 12) {
+                        ForEach(entries, id: \.item.id) { entry in
+                            Button {
+                                Task { await model.show(entry.item) }
+                            } label: {
+                                cell(entry.item, entry.caption)
+                            }
+                            .buttonStyle(.plain)
+                            .contextMenu { FavoriteButton(model: model, item: entry.item) }
+                        }
+                    }
+                    .padding(.horizontal)
+                }
+                .scrollIndicators(.hidden)
+            }
+            .padding(.top, 8)
+        }
+    }
+
+    private func cell(_ item: Item, _ caption: String?) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Color.clear
+                .frame(height: 68)
+                .overlay {
+                    if let data = model.thumbnails[item.id] {
+                        DataImage(data: data).scaledToFill()
+                    } else {
+                        Image(systemName: item.symbol).font(.title).foregroundStyle(.secondary)
+                    }
+                }
+                .background(.quaternary)
+                .clipShape(.rect(cornerRadius: 8))
+                .accessibilityHidden(true)
+            Text(item.name).font(.caption).lineLimit(1)
+            if let caption { Text(caption).font(.caption2).foregroundStyle(.secondary) }
+        }
+        .frame(width: 120)
+        .contentShape(.rect)
+        .task { await model.wantThumbnail(item) }
+    }
+}
+
+extension ItemRow {
+    static func favorites(_ model: VaultModel) -> ItemRow { ItemRow(model: model, title: "Favorites", entries: model.tree.favorites.map { ($0, nil) }) }
+}
+
+extension Item {
+    /// Stands in for a missing thumbnail.
+    fileprivate var symbol: String {
+        if isFolder { return "folder.fill" }
+        return switch media {
+        case .photo: "photo"
+        case .video: "film"
+        case .audio: "waveform"
+        case nil: "doc"
+        }
+    }
+}
+
 struct ItemCell: View {
     let model: VaultModel
     let item: Item
@@ -159,16 +246,6 @@ struct ItemCell: View {
     var path: String?
     var isSelected = false
     var isPreviewing = false
-
-    private var symbol: String {
-        if item.isFolder { return "folder.fill" }
-        return switch item.media {
-        case .photo: "photo"
-        case .video: "film"
-        case .audio: "waveform"
-        case nil: "doc"
-        }
-    }
 
     var body: some View {
         VStack(spacing: 6) {
@@ -178,7 +255,7 @@ struct ItemCell: View {
                     if let data = model.thumbnails[item.id] {
                         DataImage(data: data).scaledToFill()
                     } else {
-                        Image(systemName: symbol).font(.largeTitle).foregroundStyle(.secondary)
+                        Image(systemName: item.symbol).font(.largeTitle).foregroundStyle(.secondary)
                     }
                 }
                 .overlay { if item.media == .video { Image(systemName: "play.circle.fill").font(.title).foregroundStyle(.white).shadow(radius: 4) } }
@@ -188,6 +265,9 @@ struct ItemCell: View {
                         Text(lengthText(seconds)).font(.caption2).monospacedDigit().foregroundStyle(.white)
                             .padding(.horizontal, 4).padding(.vertical, 2).background(.black.opacity(0.7), in: .rect(cornerRadius: 4)).padding(4)
                     }
+                }
+                .overlay(alignment: .bottomLeading) {
+                    if model.isFavorite(item) { Image(systemName: "heart.fill").font(.caption).foregroundStyle(.white).shadow(radius: 3).padding(6) }
                 }
                 .overlay(alignment: .topTrailing) {
                     if isSelected { Image(systemName: "checkmark.circle.fill").font(.title2).foregroundStyle(.white, .tint).padding(4) }
@@ -200,7 +280,7 @@ struct ItemCell: View {
         .contentShape(.rect)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(path.map { "\(item.name), in \($0)" } ?? item.name)
-        .accessibilityValue(item.info?.duration.map(lengthText) ?? "")
+        .accessibilityValue([item.info?.duration.map(lengthText), model.isFavorite(item) ? "Favorite" : nil].compactMap(\.self).joined(separator: ", "))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .task { await model.wantThumbnail(item) }
     }

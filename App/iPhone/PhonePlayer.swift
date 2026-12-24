@@ -115,11 +115,11 @@ private struct PlayerControls: View {
             HStack {
                 if !isAudio { Text(item.name).lineLimit(1).truncationMode(.middle) }
                 Spacer()
-                Button("Close", systemImage: "xmark") { model.viewing = nil }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.bordered)
-                    .keyboardShortcut(.cancelAction)
+                FavoriteButton(model: model, item: item)
+                Button("Close", systemImage: "xmark") { model.viewing = nil }.keyboardShortcut(.cancelAction)
             }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.bordered)
             .padding(.horizontal)
             .padding(.vertical, 8)
             .background(.linearGradient(colors: [.black.opacity(0.7), .clear], startPoint: .top, endPoint: .bottom))

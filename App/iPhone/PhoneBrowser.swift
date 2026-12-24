@@ -5,8 +5,6 @@ struct BrowserView: View {
     @Bindable var model: VaultModel
     /// The IDs of the open folders.
     @State private var path: [String] = []
-    /// Whether the first screen shows search results.
-    @State private var isSearching = false
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -28,11 +26,8 @@ struct BrowserView: View {
     private func folder(_ id: String) -> some View {
         FolderGrid(
             model: model, folder: id, hint: id == Tree.root ? Text("Add files on your Mac") : nil,
-            listed: { _, isNewPlace in if id == Tree.root, isNewPlace { isSearching.toggle() } }, cell: cell
+            rows: id == Tree.root ? [.favorites(model), continueWatching] : [], cell: cell
         )
-        .safeAreaInset(edge: .top, spacing: 0) {
-            if id == Tree.root, !isSearching, !model.continueWatching.isEmpty { ContinueWatching(model: model) }
-        }
         .toolbar {
             Menu("More", systemImage: "ellipsis.circle") {
                 Button("Refresh") { Task { await model.refresh() } }
@@ -41,6 +36,10 @@ struct BrowserView: View {
             }
             Button("Lock", systemImage: "lock") { model.lock() }
         }
+    }
+
+    private var continueWatching: ItemRow {
+        ItemRow(model: model, title: "Continue watching", entries: model.continueWatching.map { ($0.item, leftText($0.left)) })
     }
 
     @ViewBuilder private func cell(_ item: Item, _ folderPath: String?) -> some View {
@@ -54,66 +53,19 @@ struct BrowserView: View {
         .disabled(model.activity != nil && item.media == nil && !item.isFolder)
         if item.media == .video {
             button.contextMenu {
-                details(item)
+                menu(item)
             } preview: {
                 VideoPreview(model: model, item: item)
                     .aspectRatio(CGFloat(item.info?.width ?? 16) / CGFloat(max(item.info?.height ?? 9, 1)), contentMode: .fit)
                     .frame(width: 320)
             }
         } else {
-            button.contextMenu { details(item) }
+            button.contextMenu { menu(item) }
         }
     }
 
-    private func details(_ item: Item) -> some View {
+    @ViewBuilder private func menu(_ item: Item) -> some View {
+        if !item.isFolder { FavoriteButton(model: model, item: item) }
         Button("Details") { model.details = item }
-    }
-}
-
-/// Partly watched videos and recordings, most recent first.
-private struct ContinueWatching: View {
-    let model: VaultModel
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Continue watching").font(.headline).accessibilityAddTraits(.isHeader).padding(.horizontal)
-            ScrollView(.horizontal) {
-                HStack(alignment: .top, spacing: 12) {
-                    ForEach(model.continueWatching, id: \.item.id) { entry in
-                        Button {
-                            Task { await model.show(entry.item) }
-                        } label: {
-                            cell(entry.item, left: entry.left)
-                        }.buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal)
-            }
-            .scrollIndicators(.hidden)
-        }
-        .padding(.vertical, 8)
-        .background(.bar)
-    }
-
-    private func cell(_ item: Item, left: Double) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Color.clear
-                .frame(height: 68)
-                .overlay {
-                    if let data = model.thumbnails[item.id] {
-                        DataImage(data: data).scaledToFill()
-                    } else {
-                        Image(systemName: item.media == .audio ? "waveform" : "film").font(.title).foregroundStyle(.secondary)
-                    }
-                }
-                .background(.quaternary)
-                .clipShape(.rect(cornerRadius: 8))
-                .accessibilityHidden(true)
-            Text(item.name).font(.caption).lineLimit(1)
-            Text(leftText(left)).font(.caption2).foregroundStyle(.secondary)
-        }
-        .frame(width: 120)
-        .contentShape(.rect)
-        .task { await model.wantThumbnail(item) }
     }
 }

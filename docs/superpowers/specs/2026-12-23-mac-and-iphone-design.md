@@ -76,7 +76,7 @@ One Xcode target builds both apps. The code is split into three parts:
 
 Screens belong to one platform. Shared code keeps a platform check only where Apple's own interfaces differ, such as `UIImage` and `NSImage`.
 
-The iPhone screens never call an operation that adds, renames, moves, deletes, restores, or exports. The shared code still contains those operations.
+The iPhone screens never call an operation that adds, renames, moves, deletes, restores, or exports. Marking a favorite is their only change to the library. The shared code still contains those operations.
 
 ## Mac: manager and player
 
@@ -89,6 +89,7 @@ Everything the Mac app does today stays. It gains the following.
 - **Importing continues after the vault locks.** The import keeps the names it needs in memory, and nothing on the lock screen shows them. After unlocking, the app shows the full list of failures.
 - **Drag items onto a folder** in the grid to move them. Dragging a selected item moves the whole selection. An item can't be dropped into itself or its own subfolder. Dragging out to Finder isn't supported, because it would leave an unlocked copy.
 - **Watch without being locked out.** The 5-minute idle lock doesn't run while a video or recording is playing. When playback pauses or ends, a fresh 5 minutes starts. Sleep, screen lock, and Command-L still lock at once. Hover previews don't count as playing.
+- **Favorites:** a heart in the player, in the photo viewer, and in the menu of each file. A row at the top of the first screen shows them, latest first. They sync between devices, and the iPhone has the same.
 - **Closing the window locks the vault.** The other lock triggers keep working without an open window.
 
 ```
@@ -102,7 +103,7 @@ Everything the Mac app does today stays. It gains the following.
 
 The iPhone app loses Add, New Folder, Rename, Export, Delete, and Recently Deleted. It keeps the grid, folders, Details, refresh, Lock, the photo viewer, and hold to preview. Files that aren't media still open in Quick Look, on both devices. Its Share button may let the owner save a copy, which is acceptable because the vault is unlocked at that point. An empty vault says "Add files on your Mac".
 
-- **Continue watching:** a row at the top of the first screen with up to 10 partly watched videos and recordings, most recent first. The row is hidden when there are none.
+- **Continue watching:** a row below the favorites on the first screen with up to 10 partly watched videos and recordings, most recent first. The row is hidden when there are none.
 - **Sort and search** work as on the Mac.
 - **Hold the video** to play at 2×. Letting go returns to the chosen speed.
 - **Double-tap** the left side to go back 30 seconds, or the right side to go forward 30 seconds.

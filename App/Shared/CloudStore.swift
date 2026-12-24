@@ -168,7 +168,7 @@ enum VaultError: LocalizedError {
             while more {
                 let since = token
                 let page = try await database.recordZoneChanges(
-                    inZoneWith: zone.zoneID, since: since, desiredKeys: ["name", "parent", "isFolder", "size", "pieceSize", "trashed", "info"],
+                    inZoneWith: zone.zoneID, since: since, desiredKeys: ["name", "parent", "isFolder", "size", "pieceSize", "trashed", "info", "favorited"],
                     resultsLimit: nil)
                 guard mine == listing else { return }  // a lock, or the list started over
                 // A refresh alongside this one got further. This page may be the newer one, so read on from there.
@@ -507,6 +507,10 @@ enum VaultError: LocalizedError {
             }
             (Self.pendingUploads[id], Self.unfinishedUploads[id]) = (nil, nil)
         }
+    }
+
+    func setFavorite(_ id: String, _ isFavorite: Bool) async throws(VaultError) {
+        try await change(id) { $0["favorited"] = isFavorite ? Date.now : nil }
     }
 
     func rename(_ id: String, to name: String) async throws(VaultError) {
@@ -862,7 +866,8 @@ enum VaultError: LocalizedError {
             pieceSize: record["pieceSize"] as? Int64 ?? 0,
             added: record.creationDate ?? .distantPast,
             trashed: record["trashed"] as? Date,
-            info: (record.encryptedValues["info"] as? Data).flatMap { try? JSONDecoder().decode(MediaInfo.self, from: $0) })
+            info: (record.encryptedValues["info"] as? Data).flatMap { try? JSONDecoder().decode(MediaInfo.self, from: $0) },
+            favorited: record["favorited"] as? Date)
     }
 
     private func drop(_ id: String) {

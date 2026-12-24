@@ -1,6 +1,6 @@
 # Set up CloudVault
 
-CloudVault is a private photo, video, and audio library that opens with Face ID or Touch ID. Your device passcode or Mac password also opens it. You add and organize files on the Mac. The iPhone app only plays them. It keeps your files in your private iCloud database, so they don't appear in Finder, Files, or iCloud Drive.
+CloudVault is a private photo, video, and audio library that opens with Face ID or Touch ID. Your device passcode or Mac password also opens it. You add and organize files on the Mac. On the iPhone, you play them and mark favorites. It keeps your files in your private iCloud database, so they don't appear in Finder, Files, or iCloud Drive.
 
 You need Xcode 27, macOS 27, iOS 27, and a paid Apple Developer Program membership.
 
@@ -76,6 +76,11 @@ Do the checks in this order. If streaming fails, stop there, because the player 
 14. Rest the pointer on a video thumbnail. It must play from the middle, at double speed and without sound.
 15. Choose **Export Everything**, and then open some of the exported files.
 
+### Favorites
+
+1. Choose the heart while a video plays on the iPhone. Close the video. It must be in the **Favorites** row, and its thumbnail must show a heart.
+2. Refresh the Mac app. The same video must be in the row there. Right-click it and choose **Remove from Favorites**. Refresh the iPhone app. It must be gone from the row.
+
 ### Player on the iPhone
 
 1. Check that you can't add, rename, move, delete, or export anything.
@@ -97,6 +102,10 @@ Apps that you run from Xcode use CloudKit's development database, which can be e
 3. Add the key `com.apple.developer.icloud-container-environment` with the value `Production` to both `.entitlements` files.
 4. Run the app again. It starts empty because the two databases are separate.
 
+## Favorites
+
+To mark a favorite, choose the heart in the player or in the photo viewer. You can also use the menu of a file: right-click it on the Mac, or hold it on the iPhone. The **Favorites** row at the top of the first screen shows the latest one first, on all your devices.
+
 ## Player shortcuts on the Mac
 
 | Key | Action |
@@ -116,7 +125,7 @@ When you add a file again within 7 days, on the same Mac, the app carries on fro
 
 When you add a folder, the app skips hidden files, links, and packages, and tells you how many it skipped.
 
-While a video or recording is open, the app loads ahead even when playback is paused. The bar above the controls shows how much is ready. When it says **Loaded to the end**, the rest plays without a connection.
+While a video or recording is open, the app loads ahead even when playback is paused. The blue line near the controls shows how much is ready. When it is full, the rest plays without a connection. The Mac also shows this in words.
 
 The cache holds up to 10 GB, and up to 9 GB of it lies ahead. On cellular data, on a hotspot, or in Low Data Mode, the app loads at most 896 MB ahead. It always leaves at least 5 GB of the device free.
 

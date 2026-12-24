@@ -160,6 +160,20 @@ private func item(
         Position(seconds: seconds, duration: duration, saved: Date(timeIntervalSinceReferenceDate: saved))
     }
 
+    @Test func favoritesAreFilesThatAreNotInTheTrashLatestFirst() {
+        func liked(_ item: Item, at seconds: Double) -> Item {
+            var item = item
+            item.favorited = Date(timeIntervalSinceReferenceDate: seconds)
+            return item
+        }
+        let tree = Tree([
+            liked(item("early", "a"), at: 1), liked(item("late", "b", in: "folder"), at: 3), liked(item("same", "c"), at: 1), item("plain", "d"),
+            liked(item("gone", "e", trashed: true), at: 4), liked(item("inside", "f", in: "old"), at: 5), liked(item("folder", "g", folder: true), at: 6),
+            item("old", "old", folder: true, trashed: true),
+        ])
+        #expect(tree.favorites.map(\.id) == ["late", "early", "same"])
+    }
+
     @Test func continueWatchingLeavesOutWhatCannotContinue() {
         let tree = Tree(
             ["early", "start", "nearEnd", "finished", "short", "minute", "unknown"].map { item($0, $0) } + [

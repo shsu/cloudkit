@@ -1,6 +1,6 @@
 # CloudVault
 
-A private media vault for one person. The Mac app manages and plays files. The iPhone app only browses and plays.
+A private media vault for one person. The Mac app manages and plays files. The iPhone app browses, plays, and marks favorites.
 Read the [design](docs/superpowers/specs/2026-12-23-mac-and-iphone-design.md) before changing behavior, and the [plan](docs/superpowers/plans/2026-12-23-mac-and-iphone.md) for the order of work.
 
 ## Check every change
@@ -54,7 +54,7 @@ swift test --package-path StorageTests
 - Upload the pieces first and the listing last. Delete the pieces first and the listing last.
 - Save with `.ifServerRecordUnchanged`, so that one device never overwrites another's change.
 - Keep existing CloudKit record types and fields as they are. Only add new ones.
-- The iPhone screens never add, rename, move, delete, restore, or export.
+- The iPhone screens never add, rename, move, delete, restore, or export. Marking a favorite is their only change to the library.
 
 ## Interface
 

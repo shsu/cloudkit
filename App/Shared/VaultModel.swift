@@ -15,6 +15,9 @@ import Observation
     var details: Item?
     private(set) var thumbnails: [String: Data] = [:]
 
+    /// Hearts that iCloud hasn't confirmed yet.
+    private var savingFavorites: [String: Bool] = [:]
+
     /// Holds off the idle lock. Previews don't count.
     private(set) var isPlaying = false
     /// When playback last paused or ended.
@@ -71,7 +74,7 @@ import Observation
         stopPlayback = nil
         playing(false)
         (preview, message, viewing, details, activity) = (nil, nil, nil, nil, nil)
-        (thumbnails, wantedThumbnails) = ([:], [])
+        (thumbnails, wantedThumbnails, savingFavorites) = ([:], [], [:])
         openFiles = nil  // deletes the readable copies
         store.forget()
         tree = Tree()
@@ -169,6 +172,20 @@ import Observation
     func deleteForever(_ item: Item) async {
         await work("Deleting…") { () async throws(VaultError) in try await store.deleteForever(item.id) }
         await store.positions.send()
+    }
+
+    // MARK: Favorites
+
+    func isFavorite(_ item: Item) -> Bool { savingFavorites[item.id] ?? (tree.items[item.id]?.favorited != nil) }
+
+    func toggleFavorite(_ item: Item) async {
+        guard phase == .unlocked, savingFavorites[item.id] == nil else { return }
+        let mine = session
+        let wanted = !isFavorite(item)
+        savingFavorites[item.id] = wanted
+        do { try await store.setFavorite(item.id, wanted) } catch { if mine == session { tell(error.localizedDescription) } }
+        guard mine == session else { return }
+        (savingFavorites[item.id], tree) = (nil, store.tree)
     }
 
     // MARK: Cache

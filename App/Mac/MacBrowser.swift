@@ -121,7 +121,7 @@ private struct FolderView: View {
     }
 
     var body: some View {
-        FolderGrid(model: model, folder: id, minimum: 160, listed: keepSelection, cell: cell)
+        FolderGrid(model: model, folder: id, minimum: 160, rows: id == Tree.root ? [.favorites(model)] : [], listed: keepSelection, cell: cell)
             .dragContainer(for: DraggedItem.self) { ids in ids.map { DraggedItem(id: $0) } }
             .dragContainerSelection(Array(selection))
             .dropDestination(for: URL.self) { urls, _ in
@@ -212,6 +212,7 @@ private struct FolderView: View {
     }
 
     @ViewBuilder private func menu(_ item: Item) -> some View {
+        if !item.isFolder { FavoriteButton(model: model, item: item) }
         Button("Details") { model.details = item }
         Button("Rename…") { (name, naming) = (item.name, .rename(item)) }
         Button("Export…") { export([item.id]) }

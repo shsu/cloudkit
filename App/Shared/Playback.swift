@@ -28,11 +28,13 @@ struct MediaView: View {
                 PlayerView(model: model, item: item)
             }
             if showsClose {
-                Button("Close", systemImage: "xmark") { model.viewing = nil }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.bordered)
-                    .keyboardShortcut(.cancelAction)
-                    .padding()
+                HStack {
+                    if item.media != .photo { FavoriteButton(model: model, item: item) }
+                    Button("Close", systemImage: "xmark") { model.viewing = nil }.keyboardShortcut(.cancelAction)
+                }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.bordered)
+                .padding()
             }
         }
         .environment(\.colorScheme, .dark)

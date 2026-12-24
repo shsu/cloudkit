@@ -10,6 +10,8 @@ nonisolated struct Item: Identifiable, Hashable, Sendable {
     var added: Date
     var trashed: Date?
     var info: MediaInfo?
+    /// When it became a favorite.
+    var favorited: Date?
 }
 
 nonisolated enum SortKey: String, CaseIterable { case name, added, size, length }
@@ -36,6 +38,12 @@ nonisolated struct Tree {
         return found.compactMap { item in
             foldersAbove(item).map { (item, $0.isEmpty ? "Vault" : $0.joined(separator: " / ")) }
         }
+    }
+
+    /// Files with a heart, latest first.
+    var favorites: [Item] {
+        items.values.filter { !$0.isFolder && $0.favorited != nil && foldersAbove($0) != nil }
+            .sorted { ($1.favorited ?? .distantPast, $0.id) < ($0.favorited ?? .distantPast, $1.id) }
     }
 
     /// Partly watched items with the seconds left, most recent first.

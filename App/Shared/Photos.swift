@@ -27,6 +27,7 @@ struct PhotoBrowser: View {
                 Button("Previous", systemImage: "chevron.left") { move(-1) }.keyboardShortcut(.leftArrow, modifiers: []).disabled(index == 0)
                 Text("\(index + 1) of \(photos.count)").monospacedDigit()
                 Button("Next", systemImage: "chevron.right") { move(1) }.keyboardShortcut(.rightArrow, modifiers: []).disabled(index == photos.count - 1)
+                FavoriteButton(model: model, item: photos[index])
             }
             .labelStyle(.iconOnly)
             .buttonStyle(.plain)
