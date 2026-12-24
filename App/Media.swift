@@ -48,7 +48,7 @@ enum Thumbnail {
         let generator = AVAssetImageGenerator(asset: AVURLAsset(url: file))
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = CGSize(width: 400, height: 400)
-        return (try? await generator.image(at: CMTime(seconds: 1, preferredTimescale: 600)))?.image.flatMap(jpeg)
+        return (try? await generator.image(at: CMTime(seconds: 1, preferredTimescale: 600))).flatMap { jpeg($0.image) }
     }
 
     /// Decodes at the size needed, so a 100-megapixel photo can't use up the memory.
@@ -100,8 +100,7 @@ final class MediaStream: NSObject, AVAssetResourceLoaderDelegate {
     }
 
     nonisolated func resourceLoader(_ loader: AVAssetResourceLoader, shouldWaitForLoadingOfRequestedResource request: AVAssetResourceLoadingRequest) -> Bool {
-        nonisolated(unsafe) let request = request  // the delegate queue is the main queue
-        MainActor.assumeIsolated { answer(request) }
+        MainActor.assumeIsolated { answer(request) }  // the delegate queue is the main queue
         return true
     }
 
