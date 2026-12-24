@@ -39,6 +39,8 @@ enum VaultError: LocalizedError {
 /// Reads and writes the user's private CloudKit database. On disk it keeps the IDs of unfinished uploads and an encrypted cache.
 @Observable final class CloudStore {
     private(set) var tree = Tree()
+    /// False from a new start of the list until every page was read. A file can be missing from `tree` until then.
+    private(set) var isComplete = false
     private let database: CKDatabase
     private let zone = CKRecordZone(zoneName: "Items")
     private var records: [String: CKRecord] = [:]
@@ -131,7 +133,7 @@ enum VaultError: LocalizedError {
     /// The next refresh reads the whole list again. Playback goes on.
     private func startOver() {
         listing += 1
-        (tree, records, token) = (Tree(), [:], nil)
+        (tree, records, token, isComplete) = (Tree(), [:], nil, false)
     }
 
     /// Deletes every cached piece. Loading ahead starts again with the next read.
@@ -159,6 +161,7 @@ enum VaultError: LocalizedError {
                 token = page.changeToken
                 more = page.moreComing
             }
+            isComplete = true
             positions.removeDeleted(positioned, listed: tree)
             await remove(abandoned)
         } catch let error as CKError where error.code == .zoneNotFound || error.code == .userDeletedZone {

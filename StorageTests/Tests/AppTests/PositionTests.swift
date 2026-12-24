@@ -133,6 +133,29 @@ extension T {
     await a.deleteForever(v); #expect(a.message == nil && db.count("Items") == 0 && db.count("Pieces") == 0 && db.count("Positions") == 1); db.broken = [:]; let again = await restarted(); try await wait { db.count("Positions") == 0 }; #expect(db.count("Positions") == 0 && again.tree.items.isEmpty)
   }
 
+  // MARK: A list that has to be read again
+
+  /// Three videos are two pages. The list expires, and then reading it again fails.
+  @Test(arguments: [0, 1]) func aStopWhileTheListCannotBeReadAgainIsKept(pagesRead: Int) async throws {
+    let a = await device(); var all: [Item] = []; for n in 1...3 { all.append(try await video(a, "\(n).mp4")) }; for v in all { await a.stopped(v, at: 100, duration: 600).value }; await a.refresh()
+    var reads = 0; db.onChanges = { zone in try await MainActor.run { if zone == "Items" { reads += 1; if reads == 1 { throw CKError(.changeTokenExpired) }; if reads == 2 + pagesRead { throw CKError(.networkFailure) } } } }
+    await a.refresh(); #expect(reads == 2 + pagesRead && a.message != nil && a.tree.items.count == 2 * pagesRead); for v in all { await a.stopped(v, at: 300, duration: 600).value }
+    #expect(all.map { a.position(of: $0) } == [300, 300, 300] && all.map(onServer) == [300, 300, 300]); db.onChanges = nil; await a.refresh(); #expect(top(a).count == 3 && a.continueWatching.count == 3)
+  }
+  @Test func aStopAfterTwoRefreshesExpireTogetherIsKept() async throws {
+    let a = await device(); let v = try await video(a); await a.refresh(); let gate = Gate(); var reads = 0
+    db.onChanges = { zone in if zone == "Items" { _ = await gate.wait(); try await MainActor.run { reads += 1; throw CKError(reads <= 2 ? .changeTokenExpired : .networkFailure) } } }
+    let both = [Task { await a.refresh() }, Task { await a.refresh() }]; try await wait { gate.count == 2 }; #expect(gate.count == 2); gate.release(); gate.release(); try await wait { gate.count == 1 }; await a.stopped(v, at: 300, duration: 600).value; #expect(a.position(of: v) == 300)
+    db.onChanges = nil; gate.release(); for refresh in both { await refresh.value }; #expect(onServer(v) == 300 && a.position(of: v) == 300)
+  }
+  /// This device knows nothing of the deletion yet, so it keeps the stop until every page was read.
+  @Test func aFileDeletedBeforeTheListIsReadAgainGoesAwayWithItsPosition() async throws {
+    let a = await device(); let v = try await video(a); for n in 1...3 { _ = try await video(a, "\(n).mp4") }; await a.stopped(v, at: 100, duration: 600).value; await a.refresh(); let b = await other(); await b.moveToTrash(v); await b.deleteForever(v); try await wait { db.count("Positions") == 0 }
+    var reads = 0; db.onChanges = { zone in try await MainActor.run { if zone == "Items" { reads += 1; if reads == 1 { throw CKError(.changeTokenExpired) }; if reads == 3 { throw CKError(.networkFailure) } } else { throw CKError(.networkFailure) } } }
+    await a.refresh(); await a.stopped(v, at: 300, duration: 600).value; #expect(reads == 3 && a.tree.items.count == 2); db.onChanges = nil; await a.refresh(); #expect(top(a) == ["1.mp4", "2.mp4", "3.mp4"] && a.position(of: v) == nil && db.count("Positions") == 0)
+    await a.stopped(v, at: 400, duration: 600).value; #expect(a.position(of: v) == nil && db.count("Positions") == 0, "a late stop")
+  }
+
   // MARK: Its own zone and errors
 
   @Test func aVaultWithoutTheZoneKeepsItsListAndGetsOne() async throws {

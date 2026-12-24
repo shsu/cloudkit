@@ -207,7 +207,10 @@ import Observation
     @discardableResult func stopped(_ item: Item, at seconds: Double, duration: Double) -> Task<Void, Never> {
         // A video that stayed paused counts from its pause, so it doesn't replace what another device played since.
         let saved = isPlaying ? .now : lastPlayed ?? .now
-        if tree.items[item.id] != nil { store.positions.save(Position(seconds: seconds, duration: duration, saved: saved), for: item.id) }
+        // Only a complete list tells that the file was deleted. The next one removes the position if it was.
+        if store.tree.items[item.id] != nil || !store.isComplete {
+            store.positions.save(Position(seconds: seconds, duration: duration, saved: saved), for: item.id)
+        }
         return Task { await store.positions.send() }
     }
 
