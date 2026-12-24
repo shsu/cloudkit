@@ -60,17 +60,18 @@ Do the checks in this order. If streaming fails, stop there, because the player 
 
 ### Adding and organizing on the Mac
 
-1. Drop a folder that has subfolders onto the window. The same folders must appear in the vault.
+1. Drop a folder that has subfolders onto the window. Then add one with **Files and Folders** in the Add menu. The same folders must appear in the vault. Drop a file from Finder onto a folder in the vault. It must land in that folder.
 2. While files are being added, open a folder, play a video, and rename a file. All of that must work.
 3. Lock the vault while files are being added, and unlock it later. The files must be there, and the lock screen must not have shown any name.
 4. Turn Wi-Fi off for a minute while a large file is being added. The app must wait, and then carry on from the same place.
-5. Cancel while files are being added. Complete files must stay, and the interrupted one must not appear.
+5. Choose **Cancel Import** while a large file is being added. Complete files must stay, and the interrupted one must not appear.
 6. Drag two selected files onto a folder. Check on the iPhone that both moved. Try to drag a file to the desktop. Nothing must arrive there.
 7. Sort by each choice in both directions, and then reopen the app. The choice must remain.
 8. Search for a file inside a folder. The result must show the name of the folder.
-9. Choose **Details** from the menu of a video. Compare the codec, resolution, and bitrate with QuickTime Player.
-10. Rest the pointer on a video thumbnail. It must play from the middle, at double speed and without sound.
-11. Choose **Export Everything**, and then open some of the exported files.
+9. Click, Command-click, and right-click a file. They must open it, select it, and show its menu.
+10. Choose **Details** from the menu of a video. Compare the codec, resolution, and bitrate with QuickTime Player.
+11. Rest the pointer on a video thumbnail. It must play from the middle, at double speed and without sound.
+12. Choose **Export Everything**, and then open some of the exported files.
 
 ### Player on the iPhone
 

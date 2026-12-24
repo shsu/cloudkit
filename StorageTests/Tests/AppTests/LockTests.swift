@@ -16,7 +16,7 @@ extension T {
   }
   /// Photos can take minutes to hand over what was picked, and the vault may lock before that.
   @Test func filesAddedWhileLockedArriveWithoutTheirNames() async throws {
-    let a = await device(); a.lock(); await a.add([try src("x.txt", "hello"), dir.appending(path: "src")], to: "")
+    let a = await device(); a.lock(); await a.add([try src("x.txt", "hello"), dir.appending(path: "gone.txt")], to: "")
     #expect(a.message == "1 of 2 files weren’t added." && a.tree.items.isEmpty && a.store.tree.items.isEmpty); await a.unlock(pin: "123456"); #expect(top(a) == ["x.txt"])
   }
   /// A tap starts a task, and the vault can lock before the task runs.
