@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+
 @testable import Core
 
 @Suite struct PiecesTests {
@@ -20,7 +21,9 @@ import Testing
         for offset in 0...25 {
             for length in 0...30 {
                 let read = pieces.parts(from: Int64(offset), length: Int64(length)).flatMap { part in
-                    Array(file[(part.index * 10)..<(part.index * 10 + pieces.length(part.index))][(part.index * 10 + part.range.lowerBound)..<(part.index * 10 + part.range.upperBound)])
+                    Array(
+                        file[(part.index * 10)..<(part.index * 10 + pieces.length(part.index))][
+                            (part.index * 10 + part.range.lowerBound)..<(part.index * 10 + part.range.upperBound)])
                 }
                 #expect(read == Array(file[offset..<min(offset + length, 25)]))
             }
@@ -32,7 +35,9 @@ import Testing
         #expect(Pieces(fileSize: 25, pieceSize: 10).parts(from: offset, length: length).isEmpty)
     }
 
-    @Test(arguments: [(50.0, 30.0, 100.0, 80.0), (50, 60, 100, 100), (10, -30, 100, 0), (50, 60, .nan, 110), (50, 30, .infinity, 80)] as [(Double, Double, Double, Double)])
+    @Test(
+        arguments: [(50.0, 30.0, 100.0, 80.0), (50, 60, 100, 100), (10, -30, 100, 0), (50, 60, .nan, 110), (50, 30, .infinity, 80)]
+            as [(Double, Double, Double, Double)])
     func skipsStayInsideTheRecording(now: Double, by: Double, duration: Double, expected: Double) {
         #expect(skipTarget(from: now, by: by, duration: duration) == expected)
     }

@@ -52,7 +52,7 @@ nonisolated struct Tree {
     func moveTargets(for ids: Set<String>) -> [(id: String, path: String)] {
         let parents = Set(ids.compactMap { items[$0]?.parent })
         let current = parents.count == 1 ? parents.first : nil
-        var seen = ids // a selected folder and everything in it is skipped
+        var seen = ids  // a selected folder and everything in it is skipped
         func walk(_ folder: String, _ path: String) -> [(id: String, path: String)] {
             children(of: folder).filter { $0.isFolder && seen.insert($0.id).inserted }.flatMap { item in
                 let path = path.isEmpty ? item.name : "\(path) / \(item.name)"

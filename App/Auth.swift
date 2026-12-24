@@ -8,7 +8,7 @@ enum DeviceAuth {
 
     private static func ask(_ policy: LAPolicy) async -> Bool {
         let context = LAContext()
-        context.localizedFallbackTitle = policy == .deviceOwnerAuthenticationWithBiometrics ? "" : nil // the PIN is the fallback
+        context.localizedFallbackTitle = policy == .deviceOwnerAuthenticationWithBiometrics ? "" : nil  // the PIN is the fallback
         return (try? await context.evaluatePolicy(policy, localizedReason: "Open your vault")) ?? false
     }
 }

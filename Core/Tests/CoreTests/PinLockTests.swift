@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+
 @testable import Core
 
 @Suite struct PinLockTests {
@@ -24,7 +25,10 @@ import Testing
         var now = start
         var waits: [TimeInterval] = []
         for _ in 0..<14 {
-            if case .wait(let until) = lock.attempt("000000", now: now) { waits.append(until.timeIntervalSince(now)); now = until }
+            if case .wait(let until) = lock.attempt("000000", now: now) {
+                waits.append(until.timeIntervalSince(now))
+                now = until
+            }
         }
         #expect(waits == [60, 120, 240, 480, 960, 1920, 3600, 3600, 3600, 3600])
     }

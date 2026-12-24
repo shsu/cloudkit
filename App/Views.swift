@@ -55,7 +55,7 @@ struct PinView: View {
             .multilineTextAlignment(.center)
             .onSubmit(submit)
             #if os(iOS)
-            .keyboardType(.numberPad)
+                .keyboardType(.numberPad)
             #endif
     }
 
@@ -68,9 +68,18 @@ struct PinView: View {
 }
 
 struct BrowserView: View {
-    nonisolated enum Route: Hashable { case folder(String), trash }
-    enum Pick { case add(to: String), export([String]) }
-    enum Naming { case newFolder(in: String), rename(Item) }
+    nonisolated enum Route: Hashable {
+        case folder(String)
+        case trash
+    }
+    enum Pick {
+        case add(to: String)
+        case export([String])
+    }
+    enum Naming {
+        case newFolder(in: String)
+        case rename(Item)
+    }
 
     @Bindable var model: VaultModel
     @State private var path: [Route] = []
@@ -105,7 +114,10 @@ struct BrowserView: View {
         }
         .safeAreaInset(edge: .bottom) {
             if let activity = model.activity {
-                HStack { ProgressView().controlSize(.small); Text(activity) }.padding(8).background(.bar, in: .capsule).padding(.bottom, 8)
+                HStack {
+                    ProgressView().controlSize(.small)
+                    Text(activity)
+                }.padding(8).background(.bar, in: .capsule).padding(.bottom, 8)
             }
         }
         .quickLookPreview($model.preview)
@@ -132,7 +144,10 @@ struct BrowserView: View {
             Button("Cancel", role: .cancel) {}
             Button("Save") { save(task) }
         }
-        .confirmationDialog("Delete “\(deleting?.name ?? "")” forever? This can’t be undone.", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting) { item in
+        .confirmationDialog(
+            "Delete “\(deleting?.name ?? "")” forever? This can’t be undone.",
+            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting
+        ) { item in
             Button("Delete Forever", role: .destructive) { Task { await model.deleteForever(item) } }
         }
     }
@@ -151,10 +166,10 @@ struct BrowserView: View {
         .navigationTitle(model.tree.items[id]?.name ?? "Vault")
         .refreshable { await model.refresh() }
         #if os(macOS)
-        .dropDestination(for: URL.self) { urls, _ in
-            Task { await model.add(urls, to: id) }
-            return true
-        }
+            .dropDestination(for: URL.self) { urls, _ in
+                Task { await model.add(urls, to: id) }
+                return true
+            }
         #endif
         .toolbar {
             Menu("Add", systemImage: "plus") {
@@ -172,20 +187,20 @@ struct BrowserView: View {
             }
             Button("Lock", systemImage: "lock") { model.lock() }
             #if os(macOS)
-            Button(isSelecting ? "Done" : "Select") { if isSelecting { endSelection() } else { isSelecting = true } }
-            if isSelecting {
-                Button("Select All") { selection = Set(items.map(\.id)) }
-                Group {
-                    Menu("Move To") {
-                        ForEach(model.tree.moveTargets(for: selection), id: \.id) { target in
-                            Button(target.path) { onSelection { await model.move($0, to: target.id) } }
+                Button(isSelecting ? "Done" : "Select") { if isSelecting { endSelection() } else { isSelecting = true } }
+                if isSelecting {
+                    Button("Select All") { selection = Set(items.map(\.id)) }
+                    Group {
+                        Menu("Move To") {
+                            ForEach(model.tree.moveTargets(for: selection), id: \.id) { target in
+                                Button(target.path) { onSelection { await model.move($0, to: target.id) } }
+                            }
                         }
+                        Button("Export…") { export(Array(selection)) }
+                        Button("Delete", role: .destructive) { onSelection { await model.moveToTrash($0) } }
                     }
-                    Button("Export…") { export(Array(selection)) }
-                    Button("Delete", role: .destructive) { onSelection { await model.moveToTrash($0) } }
+                    .disabled(selection.isEmpty || model.activity != nil)
                 }
-                .disabled(selection.isEmpty || model.activity != nil)
-            }
             #endif
         }
     }
@@ -200,21 +215,27 @@ struct BrowserView: View {
 
     @ViewBuilder private func cell(_ item: Item) -> some View {
         // Folders, photos and recordings open during an upload. Other files wait, because both use the same progress line.
-        let button = Button { tap(item) } label: { ItemCell(model: model, item: item, isSelected: selection.contains(item.id)) }
-            .buttonStyle(.plain)
-            .disabled(model.activity != nil && item.media == nil && !item.isFolder && !isSelecting)
-        #if os(iOS)
-        if item.media == .video {
-            button.contextMenu { menu(item) } preview: {
-                VideoPreview(model: model, item: item)
-                    .aspectRatio(CGFloat(item.info?.width ?? 16) / CGFloat(max(item.info?.height ?? 9, 1)), contentMode: .fit)
-                    .frame(width: 320)
-            }
-        } else {
-            button.contextMenu { menu(item) }
+        let button = Button {
+            tap(item)
+        } label: {
+            ItemCell(model: model, item: item, isSelected: selection.contains(item.id))
         }
+        .buttonStyle(.plain)
+        .disabled(model.activity != nil && item.media == nil && !item.isFolder && !isSelecting)
+        #if os(iOS)
+            if item.media == .video {
+                button.contextMenu {
+                    menu(item)
+                } preview: {
+                    VideoPreview(model: model, item: item)
+                        .aspectRatio(CGFloat(item.info?.width ?? 16) / CGFloat(max(item.info?.height ?? 9, 1)), contentMode: .fit)
+                        .frame(width: 320)
+                }
+            } else {
+                button.contextMenu { menu(item) }
+            }
         #else
-        button.contextMenu { menu(item) }
+            button.contextMenu { menu(item) }
         #endif
     }
 
@@ -227,11 +248,11 @@ struct BrowserView: View {
 
     private func tap(_ item: Item) {
         #if os(macOS)
-        if isSelecting || NSEvent.modifierFlags.contains(.command) {
-            isSelecting = true
-            selection.formSymmetricDifference([item.id])
-            return
-        }
+            if isSelecting || NSEvent.modifierFlags.contains(.command) {
+                isSelecting = true
+                selection.formSymmetricDifference([item.id])
+                return
+            }
         #endif
         if item.isFolder { path.append(.folder(item.id)) } else { Task { await model.show(item) } }
     }
@@ -297,7 +318,7 @@ struct DetailsView: View {
         .formStyle(.grouped)
         .presentationDetents([.medium, .large])
         #if os(macOS)
-        .frame(width: 380, height: 360)
+            .frame(width: 380, height: 360)
         #endif
     }
 }
@@ -307,8 +328,8 @@ struct ItemCell: View {
     let item: Item
     let isSelected: Bool
     #if os(macOS)
-    @State private var isHovering = false
-    @State private var isPreviewing = false
+        @State private var isHovering = false
+        @State private var isPreviewing = false
     #endif
 
     private var symbol: String {
@@ -334,7 +355,7 @@ struct ItemCell: View {
                 }
                 .overlay { if item.media == .video { Image(systemName: "play.circle.fill").font(.title).foregroundStyle(.white).shadow(radius: 4) } }
                 #if os(macOS)
-                .overlay { if isPreviewing, model.viewing == nil { VideoPreview(model: model, item: item) } }
+                    .overlay { if isPreviewing, model.viewing == nil { VideoPreview(model: model, item: item) } }
                 #endif
                 .overlay(alignment: .bottomTrailing) {
                     if let seconds = item.info?.duration {
@@ -356,13 +377,13 @@ struct ItemCell: View {
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .task { await model.wantThumbnail(item) }
         #if os(macOS)
-        .onHover { isHovering = $0 }
-        .task(id: isHovering) {
-            isPreviewing = false
-            guard isHovering, item.media == .video else { return }
-            try? await Task.sleep(for: .milliseconds(600)) // so crossing the grid doesn't start every video
-            isPreviewing = !Task.isCancelled
-        }
+            .onHover { isHovering = $0 }
+            .task(id: isHovering) {
+                isPreviewing = false
+                guard isHovering, item.media == .video else { return }
+                try? await Task.sleep(for: .milliseconds(600))  // so crossing the grid doesn't start every video
+                isPreviewing = !Task.isCancelled
+            }
         #endif
     }
 }

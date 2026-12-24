@@ -3,7 +3,9 @@ import CryptoKit
 import Foundation
 
 enum VaultError: LocalizedError {
-    case damaged(String), changedElsewhere, cloud(String)
+    case damaged(String)
+    case changedElsewhere
+    case cloud(String)
 
     var errorDescription: String? {
         switch self {
@@ -14,15 +16,22 @@ enum VaultError: LocalizedError {
     }
 
     init(_ error: any Error) {
-        if let error = error as? VaultError { self = error; return }
-        guard let code = (error as? CKError)?.code else { self = .cloud(error.localizedDescription); return }
-        self = switch code {
-        case .serverRecordChanged, .unknownItem: .changedElsewhere
-        case .notAuthenticated: .cloud("Sign in to iCloud in Settings, and allow this app to use iCloud.")
-        case .quotaExceeded: .cloud("Your iCloud storage is full.")
-        case .networkUnavailable, .networkFailure: .cloud("iCloud can’t be reached. Check your connection.")
-        default: .cloud(error.localizedDescription)
+        if let error = error as? VaultError {
+            self = error
+            return
         }
+        guard let code = (error as? CKError)?.code else {
+            self = .cloud(error.localizedDescription)
+            return
+        }
+        self =
+            switch code {
+            case .serverRecordChanged, .unknownItem: .changedElsewhere
+            case .notAuthenticated: .cloud("Sign in to iCloud in Settings, and allow this app to use iCloud.")
+            case .quotaExceeded: .cloud("Your iCloud storage is full.")
+            case .networkUnavailable, .networkFailure: .cloud("iCloud can’t be reached. Check your connection.")
+            default: .cloud(error.localizedDescription)
+            }
     }
 }
 
@@ -63,8 +72,10 @@ final class CloudStore {
     var piecesKept: Int { cache.count }
     private var uploading: Set<String> = []
 
-    init(database: CKDatabase = CKContainer.default().privateCloudDatabase, folder: URL = .temporaryDirectory.appending(path: "Vault"),
-         pieceSize: Int64 = 4 << 20, kept: Int = 256, ahead: Int = 224) { // 1 GB kept, 896 MB of it ahead
+    init(
+        database: CKDatabase = CKContainer.default().privateCloudDatabase, folder: URL = .temporaryDirectory.appending(path: "Vault"),
+        pieceSize: Int64 = 4 << 20, kept: Int = 256, ahead: Int = 224
+    ) {  // 1 GB kept, 896 MB of it ahead
         self.database = database
         self.folder = folder
         self.pieceSize = pieceSize
@@ -77,7 +88,7 @@ final class CloudStore {
         (tree, records, token) = (Tree(), [:], nil)
         for piece in cache.values { piece.task.cancel() }
         (cache, recent, lastRead) = ([:], [], nil)
-        cacheFolder = nil // deletes the files
+        cacheFolder = nil  // deletes the files
         cacheKey = SymmetricKey(size: .bits256)
     }
 
@@ -88,7 +99,8 @@ final class CloudStore {
             while more {
                 let since = token
                 let page = try await database.recordZoneChanges(
-                    inZoneWith: zone.zoneID, since: since, desiredKeys: ["name", "parent", "isFolder", "size", "pieceSize", "trashed", "info"], resultsLimit: nil)
+                    inZoneWith: zone.zoneID, since: since, desiredKeys: ["name", "parent", "isFolder", "size", "pieceSize", "trashed", "info"],
+                    resultsLimit: nil)
                 // A lock, or a refresh that ran alongside this one, makes this page out of date.
                 guard mine == generation, since == token else { return }
                 for result in page.modificationResultsByID.values { keep(try result.get().record) }
@@ -119,7 +131,9 @@ final class CloudStore {
 
     /// Uploads the contents first and the listing last, so a file only appears once it is complete.
     /// `file` must not change until this returns. `scratch` holds one batch of pieces at a time.
-    func addFile(_ file: URL, named name: String, in folder: String, thumbnail: Data?, info: MediaInfo?, scratch: URL, progress: (Double) -> Void = { _ in }) async throws(VaultError) {
+    func addFile(_ file: URL, named name: String, in folder: String, thumbnail: Data?, info: MediaInfo?, scratch: URL, progress: (Double) -> Void = { _ in })
+        async throws(VaultError)
+    {
         let record = newRecord(named: name, in: folder)
         let id = record.recordID.recordName
         uploading.insert(id)
@@ -166,10 +180,10 @@ final class CloudStore {
 
     /// Runs after a full refresh. A listed file did arrive, even if its confirmation got lost, so its pieces stay.
     private func removeAbandonedUploads() async {
-        let listed = tree // a lock empties `tree` while this waits, which would make every file look abandoned
+        let listed = tree  // a lock empties `tree` while this waits, which would make every file look abandoned
         for (id, count) in Self.pendingUploads where !uploading.contains(id) {
             if listed.items[id] == nil {
-                do { try await delete(pieceIDs(id, count: count)) } catch { continue } // tried again at the next refresh
+                do { try await delete(pieceIDs(id, count: count)) } catch { continue }  // tried again at the next refresh
             }
             Self.pendingUploads[id] = nil
         }
@@ -223,7 +237,9 @@ final class CloudStore {
         // shortcut: 200 per request, well under CloudKit's own cap, raise it if deleting huge files is slow
         for start in stride(from: 0, to: ids.count, by: 200) {
             let batch = Array(ids[start..<min(start + 200, ids.count)])
-            for result in try await database.modifyRecords(saving: [], deleting: batch, savePolicy: .ifServerRecordUnchanged, atomically: false).deleteResults.values {
+            for result in try await database.modifyRecords(saving: [], deleting: batch, savePolicy: .ifServerRecordUnchanged, atomically: false).deleteResults
+                .values
+            {
                 do { try result.get() } catch let error as CKError where error.code == .unknownItem {}
             }
         }
@@ -326,7 +342,7 @@ final class CloudStore {
                     throw CancellationError()
                 }
                 cache[id]?.arrived = true
-                Task { readAhead() } // after `loading` has gone down
+                Task { readAhead() }  // after `loading` has gone down
                 return file
             } catch {
                 if mine == generation {
@@ -418,16 +434,17 @@ final class CloudStore {
     private func keep(_ record: CKRecord) {
         let id = record.recordID.recordName
         records[id] = record
-        tree.put(Item(
-            id: id,
-            name: record.encryptedValues["name"] as? String ?? "Name unavailable",
-            parent: record["parent"] as? String ?? Tree.root,
-            isFolder: record["isFolder"] as? Int64 == 1,
-            size: record["size"] as? Int64 ?? 0,
-            pieceSize: record["pieceSize"] as? Int64 ?? 0,
-            added: record.creationDate ?? .distantPast,
-            trashed: record["trashed"] as? Date,
-            info: (record.encryptedValues["info"] as? Data).flatMap { try? JSONDecoder().decode(MediaInfo.self, from: $0) }))
+        tree.put(
+            Item(
+                id: id,
+                name: record.encryptedValues["name"] as? String ?? "Name unavailable",
+                parent: record["parent"] as? String ?? Tree.root,
+                isFolder: record["isFolder"] as? Int64 == 1,
+                size: record["size"] as? Int64 ?? 0,
+                pieceSize: record["pieceSize"] as? Int64 ?? 0,
+                added: record.creationDate ?? .distantPast,
+                trashed: record["trashed"] as? Date,
+                info: (record.encryptedValues["info"] as? Data).flatMap { try? JSONDecoder().decode(MediaInfo.self, from: $0) }))
     }
 
     private func drop(_ id: String) {

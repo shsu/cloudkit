@@ -26,8 +26,9 @@ extension MediaInfo {
         guard let seconds = try? await asset.load(.duration).seconds, seconds.isFinite, seconds > 0 else { return nil }
         var info = MediaInfo(duration: seconds)
         if let track = try? await asset.loadTracks(withMediaType: .video).first,
-           let (size, transform, formats) = try? await track.load(.naturalSize, .preferredTransform, .formatDescriptions) {
-            let shown = size.applying(transform) // swaps the sides of a video filmed upright
+            let (size, transform, formats) = try? await track.load(.naturalSize, .preferredTransform, .formatDescriptions)
+        {
+            let shown = size.applying(transform)  // swaps the sides of a video filmed upright
             (info.width, info.height) = (Int(abs(shown.width)), Int(abs(shown.height)))
             info.video = formats.first.map { codecName($0.mediaSubType.rawValue) }
         }
@@ -57,12 +58,14 @@ enum Thumbnail {
 
     private nonisolated static func image(_ source: CGImageSource?, size: Int) -> CGImage? {
         guard let source else { return nil }
-        return CGImageSourceCreateThumbnailAtIndex(source, 0, [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceShouldCacheImmediately: true,
-            kCGImageSourceThumbnailMaxPixelSize: size,
-        ] as CFDictionary)
+        return CGImageSourceCreateThumbnailAtIndex(
+            source, 0,
+            [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceShouldCacheImmediately: true,
+                kCGImageSourceThumbnailMaxPixelSize: size,
+            ] as CFDictionary)
     }
 
     private nonisolated static func jpeg(_ image: CGImage) -> Data? {
@@ -96,7 +99,7 @@ final class MediaStream: NSObject, AVAssetResourceLoaderDelegate {
     }
 
     nonisolated func resourceLoader(_ loader: AVAssetResourceLoader, shouldWaitForLoadingOfRequestedResource request: AVAssetResourceLoadingRequest) -> Bool {
-        nonisolated(unsafe) let request = request // the delegate queue is the main queue
+        nonisolated(unsafe) let request = request  // the delegate queue is the main queue
         MainActor.assumeIsolated { answer(request) }
         return true
     }
@@ -112,7 +115,10 @@ final class MediaStream: NSObject, AVAssetResourceLoaderDelegate {
             info.contentLength = item.size
             info.isByteRangeAccessSupported = true
         }
-        guard let wanted = request.dataRequest else { request.finishLoading(); return }
+        guard let wanted = request.dataRequest else {
+            request.finishLoading()
+            return
+        }
         let length = wanted.requestsAllDataToEndOfResource ? item.size - wanted.requestedOffset : Int64(wanted.requestedLength)
         let id = ObjectIdentifier(request)
         tasks[id] = Task {

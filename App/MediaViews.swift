@@ -73,7 +73,7 @@ struct PlayerView: View {
         ZStack { if let playback { PlayerControls(item: item, player: playback.player, store: model.store) } }
             .onAppear {
                 #if os(iOS)
-                try? AVAudioSession.sharedInstance().setCategory(.playback) // heard even when the phone is on silent
+                    try? AVAudioSession.sharedInstance().setCategory(.playback)  // heard even when the phone is on silent
                 #endif
                 let new = Playback(item, from: model.store)
                 playback = new
@@ -113,9 +113,9 @@ struct VideoPreview: View {
         .accessibilityHidden(true)
         .onAppear {
             #if os(iOS)
-            try? AVAudioSession.sharedInstance().setCategory(.ambient) // leaves music from other apps playing
+                try? AVAudioSession.sharedInstance().setCategory(.ambient)  // leaves music from other apps playing
             #endif
-            let new = Playback(item, from: model.store, ahead: 4) // 16 MB, so a resting mouse doesn't download the whole file
+            let new = Playback(item, from: model.store, ahead: 4)  // 16 MB, so a resting mouse doesn't download the whole file
             new.player.isMuted = true
             new.player.defaultRate = 2
             new.begin { $0.isFinite ? $0 / 2 : nil }
@@ -150,7 +150,8 @@ private struct PlayerControls: View {
             }
             .overlay { if let problem { ContentUnavailableView("Can’t Play This File", systemImage: "play.slash", description: Text(problem)) } }
             ProgressView(value: loaded) {
-                Text(loaded >= 1 ? "Loaded to the end" : "Loaded to \(loaded.formatted(.percent.precision(.fractionLength(0))))").font(.caption).monospacedDigit()
+                Text(loaded >= 1 ? "Loaded to the end" : "Loaded to \(loaded.formatted(.percent.precision(.fractionLength(0))))").font(.caption)
+                    .monospacedDigit()
             }
             .padding([.horizontal, .top])
             .task {
@@ -161,7 +162,8 @@ private struct PlayerControls: View {
             }
             HStack(spacing: 24) {
                 Button("Back 30 seconds", systemImage: "gobackward.30") { skip(-30) }.keyboardShortcut(.leftArrow, modifiers: [])
-                Button(isPlaying ? "Pause" : "Play", systemImage: isPlaying ? "pause.fill" : "play.fill", action: playOrPause).keyboardShortcut(.space, modifiers: [])
+                Button(isPlaying ? "Pause" : "Play", systemImage: isPlaying ? "pause.fill" : "play.fill", action: playOrPause).keyboardShortcut(
+                    .space, modifiers: [])
                 Button("Forward 30 seconds", systemImage: "goforward.30") { skip(30) }.keyboardShortcut(.rightArrow, modifiers: [])
                 Button("Forward 60 seconds", systemImage: "goforward.60") { skip(60) }.keyboardShortcut(.rightArrow, modifiers: .shift)
                 Button("\(speed.formatted())×") { setSpeed(Self.speeds.first { $0 > speed } ?? 1) }
@@ -184,7 +186,10 @@ private struct PlayerControls: View {
     private var duration: Double { player.currentItem?.duration.seconds ?? .nan }
 
     private func playOrPause() {
-        if isPlaying { player.pause(); return }
+        if isPlaying {
+            player.pause()
+            return
+        }
         if player.currentTime().seconds >= duration { player.seek(to: .zero) }
         player.play()
     }
@@ -196,7 +201,7 @@ private struct PlayerControls: View {
 
     private func setSpeed(_ new: Float) {
         speed = new
-        player.defaultRate = new // used by every later play()
+        player.defaultRate = new  // used by every later play()
         if isPlaying { player.rate = new }
     }
 }
@@ -269,13 +274,17 @@ private struct PhotoPage: View {
         .offset(x: offset.width + drag.width, y: offset.height + drag.height)
         .contentShape(.rect)
         .onTapGesture(count: 2) { withAnimation { zoom(to: scale > 1 ? 1 : 2.5) } }
-        .gesture(MagnifyGesture()
-            .updating($pinch) { value, state, _ in state = value.magnification }
-            .onEnded { value in withAnimation { zoom(to: scale * value.magnification) } })
-        .simultaneousGesture(DragGesture()
-            .updating($drag) { value, state, _ in state = value.translation }
-            .onEnded { value in offset = CGSize(width: offset.width + value.translation.width, height: offset.height + value.translation.height) },
-            isEnabled: scale > 1)
+        .gesture(
+            MagnifyGesture()
+                .updating($pinch) { value, state, _ in state = value.magnification }
+                .onEnded { value in withAnimation { zoom(to: scale * value.magnification) } }
+        )
+        .simultaneousGesture(
+            DragGesture()
+                .updating($drag) { value, state, _ in state = value.translation }
+                .onEnded { value in offset = CGSize(width: offset.width + value.translation.width, height: offset.height + value.translation.height) },
+            isEnabled: scale > 1
+        )
         .clipped()
         .accessibilityLabel(photo.name)
         .onChange(of: isCurrent) { zoom(to: 1) }
@@ -306,9 +315,9 @@ struct DataImage: View {
 
     var body: some View {
         #if os(iOS)
-        if let image = UIImage(data: data) { Image(uiImage: image).resizable() }
+            if let image = UIImage(data: data) { Image(uiImage: image).resizable() }
         #else
-        if let image = NSImage(data: data) { Image(nsImage: image).resizable() }
+            if let image = NSImage(data: data) { Image(nsImage: image).resizable() }
         #endif
     }
 }

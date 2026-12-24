@@ -2,7 +2,11 @@ import Foundation
 
 /// The PIN guards the app on one device. It is not an encryption key.
 nonisolated struct PinLock: Codable {
-    enum Outcome: Equatable { case open, wrong(triesLeft: Int), wait(until: Date) }
+    enum Outcome: Equatable {
+        case open
+        case wrong(triesLeft: Int)
+        case wait(until: Date)
+    }
 
     static let freeTries = 5
     private let pin: String

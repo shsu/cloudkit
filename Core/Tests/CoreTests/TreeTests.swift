@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+
 @testable import Core
 
 private func item(_ id: String, _ name: String, in parent: String = Tree.root, folder: Bool = false, trashed: Bool = false) -> Item {
@@ -42,11 +43,15 @@ private func item(_ id: String, _ name: String, in parent: String = Tree.root, f
             item("t", "old", folder: true, trashed: true), item("3", "hidden", in: "t"),
         ])
         let plan = tree.exportPlan(tree.children(of: Tree.root).map(\.id))
-        #expect(plan.map(\.path) == [["docs"], ["docs", "x.txt"], ["docs", "X 2.txt"]] || plan.map(\.path) == [["docs"], ["docs", "X.txt"], ["docs", "x 2.txt"]])
+        #expect(
+            plan.map(\.path) == [["docs"], ["docs", "x.txt"], ["docs", "X 2.txt"]] || plan.map(\.path) == [["docs"], ["docs", "X.txt"], ["docs", "x 2.txt"]])
     }
 
     @Test func restoresToTheTopWhenTheFolderIsGoneOrTrashed() {
-        let tree = Tree([item("t", "old", folder: true, trashed: true), item("1", "a", in: "t", trashed: true), item("2", "b", in: "missing", trashed: true), item("k", "keep", folder: true), item("3", "c", in: "k", trashed: true)])
+        let tree = Tree([
+            item("t", "old", folder: true, trashed: true), item("1", "a", in: "t", trashed: true), item("2", "b", in: "missing", trashed: true),
+            item("k", "keep", folder: true), item("3", "c", in: "k", trashed: true),
+        ])
         #expect(tree.restoreParent(for: "1") == Tree.root)
         #expect(tree.restoreParent(for: "2") == Tree.root)
         #expect(tree.restoreParent(for: "3") == "k")

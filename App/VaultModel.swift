@@ -36,9 +36,12 @@ import Observation
 
     func unlock(pin: String) async {
         do {
-            guard var lock = try PinStore.load() else { phase = .setup; return }
+            guard var lock = try PinStore.load() else {
+                phase = .setup
+                return
+            }
             let outcome = lock.attempt(pin)
-            try PinStore.save(lock) // before acting on it, so quitting never refunds a wrong try
+            try PinStore.save(lock)  // before acting on it, so quitting never refunds a wrong try
             switch outcome {
             case .open: await open()
             case .wrong(let left): message = "Wrong PIN. \(left) \(left == 1 ? "try" : "tries") left before a wait."
@@ -53,7 +56,10 @@ import Observation
 
     /// The first PIN and a forgotten PIN both need the device passcode, so holding an unlocked device isn't enough.
     func setPIN(_ pin: String) async {
-        guard let lock = PinLock(pin: pin) else { message = "The PIN must be 6 digits."; return }
+        guard let lock = PinLock(pin: pin) else {
+            message = "The PIN must be 6 digits."
+            return
+        }
         guard await DeviceAuth.passcode() else { return }
         do {
             try PinStore.save(lock)
@@ -71,14 +77,17 @@ import Observation
         stopPlayback = nil
         (preview, message, viewing, details) = (nil, nil, nil, nil)
         (thumbnails, wantedThumbnails) = ([:], [])
-        openFiles = nil // deletes the readable copies
+        openFiles = nil  // deletes the readable copies
         store.forget()
         tree = Tree()
     }
 
     private func open() async {
         guard phase != .unlocked else { return }
-        do { openFiles = try OpenFiles(in: folder) } catch { message = error.localizedDescription; return }
+        do { openFiles = try OpenFiles(in: folder) } catch {
+            message = error.localizedDescription
+            return
+        }
         phase = .unlocked
         await refresh()
     }
@@ -90,7 +99,10 @@ import Observation
     }
 
     func show(_ item: Item) async {
-        guard item.media == nil else { viewing = item; return }
+        guard item.media == nil else {
+            viewing = item
+            return
+        }
         let mine = session
         await work("Opening \(item.name)…") { () async throws(VaultError) in
             let copy: URL
@@ -136,7 +148,7 @@ import Observation
 
     func move(_ ids: Set<String>, to folder: String) async {
         await work("Moving…") { () async throws(VaultError) in
-            try await store.refresh() // another device may have trashed the folder
+            try await store.refresh()  // another device may have trashed the folder
             try await each(ids) { id async throws(VaultError) in try await store.move(id, to: folder) }
         }
     }
@@ -187,7 +199,10 @@ import Observation
                 let uploads = try OpenFiles(in: folder)
                 let copy = try uploads.slot(named: url.lastPathComponent)
                 try await CloudStore.copy(url, to: copy)
-                try await store.addFile(copy, named: url.lastPathComponent, in: parent, thumbnail: await Thumbnail.make(copy), info: await MediaInfo.read(copy), scratch: uploads.folder) {
+                try await store.addFile(
+                    copy, named: url.lastPathComponent, in: parent, thumbnail: await Thumbnail.make(copy), info: await MediaInfo.read(copy),
+                    scratch: uploads.folder
+                ) {
                     activity = "Adding \(index + 1) of \(urls.count), \($0.formatted(.percent.precision(.fractionLength(0)))). Keep the app open…"
                 }
                 if mine == session { tree = store.tree }
@@ -195,10 +210,11 @@ import Observation
         }
         activity = nil
         guard mine == session else {
-            if !failed.isEmpty { message = "\(failed.count) of \(urls.count) files weren’t added." } // no names on the lock screen
+            if !failed.isEmpty { message = "\(failed.count) of \(urls.count) files weren’t added." }  // no names on the lock screen
             return
         }
-        message = failed.isEmpty
+        message =
+            failed.isEmpty
             ? "Added \(urls.count). The originals are still where they were."
             : "Not added:\n" + failed.joined(separator: "\n")
     }
@@ -217,7 +233,10 @@ import Observation
         var failed: [String] = []
         // A new folder each time, so an export never overwrites anything.
         let target = destination.appending(path: "Vault Export \(UUID().uuidString.prefix(8))")
-        do { try FileManager.default.createDirectory(at: target, withIntermediateDirectories: false) } catch { message = error.localizedDescription; return }
+        do { try FileManager.default.createDirectory(at: target, withIntermediateDirectories: false) } catch {
+            message = error.localizedDescription
+            return
+        }
         for (index, entry) in plan.enumerated() {
             guard mine == session else {
                 message = "The vault locked, so the export stopped after \(index) of \(plan.count) items."
@@ -235,7 +254,8 @@ import Observation
             } catch { failed.append("\(entry.path.joined(separator: "/")): \(error.localizedDescription)") }
         }
         activity = nil
-        message = failed.isEmpty
+        message =
+            failed.isEmpty
             ? "Exported \(plan.count) items to “\(target.lastPathComponent)”. These copies are not locked."
             : "Not exported:\n" + failed.joined(separator: "\n")
     }
