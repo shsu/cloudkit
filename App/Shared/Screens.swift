@@ -71,6 +71,10 @@ struct FolderGrid<Cell: View>: View {
     var hint: Text?
     /// Rows above the grid. A search hides them.
     var rows: [ItemRow] = []
+    /// Shows the favorites of the whole vault instead of the folder.
+    var isFavorites = false
+    /// Each change moves the cursor to the search field.
+    var finds = 0
     /// Gets the IDs in the grid, and whether a search just began or ended.
     var listed: (_ ids: Set<String>, _ isNewPlace: Bool) -> Void = { _, _ in }
     /// Gets a folder path only for a search result.
@@ -100,26 +104,19 @@ struct FolderGrid<Cell: View>: View {
                 }
             }
         }
-        .navigationTitle(model.tree.items[folder]?.name ?? "Vault")
+        .navigationTitle(isFavorites ? "Favorites" : model.tree.items[folder]?.name ?? "Vault")
         .refreshable { await model.refresh() }
         .searchable(text: $text)
         .searchFocused($isTyping)
         .onChange(of: model.viewing) { isTyping = false }  // so the player gets the keys, and the phone's keyboard doesn't cover it
-        .toolbar {
-            Menu("Sort", systemImage: "arrow.up.arrow.down") {
-                Picker("Sort By", selection: $key) { ForEach(SortKey.allCases, id: \.self) { Text($0.title) } }
-                Picker("Direction", selection: $descending) {
-                    Text("Ascending").tag(false)
-                    Text("Descending").tag(true)
-                }
-            }
-            .pickerStyle(.inline)
-        }
+        .onChange(of: finds) { isTyping = true }
         .onChange(of: listing, initial: true) { old, new in
             let list: [(item: Item, path: String?)] =
                 new.isSearch
                 ? model.tree.search(new.text, by: new.key, descending: new.descending).map { ($0.item, $0.path) }
-                : model.tree.children(of: folder, by: new.key, descending: new.descending).map { ($0, nil) }
+                : (isFavorites
+                    ? model.tree.favorites(by: new.key, descending: new.descending)
+                    : model.tree.children(of: folder, by: new.key, descending: new.descending)).map { ($0, nil) }
             found = list
             listed(Set(list.map(\.item.id)), old.isSearch != new.isSearch)
         }
@@ -152,6 +149,23 @@ struct ClearCacheButton: View {
     var body: some View {
         Button("Clear Cache (\(model.cacheBytes.formatted(.byteCount(style: .file))))") { model.clearCache() }
             .disabled(model.cacheBytes == 0)
+    }
+}
+
+/// The contents of a Sort menu.
+struct SortPickers: View {
+    @AppStorage("sortKey") private var key = SortKey.name
+    @AppStorage("sortDescending") private var descending = false
+
+    var body: some View {
+        Group {
+            Picker("Sort By", selection: $key) { ForEach(SortKey.allCases, id: \.self) { Text($0.title) } }
+            Picker("Direction", selection: $descending) {
+                Text("Ascending").tag(false)
+                Text("Descending").tag(true)
+            }
+        }
+        .pickerStyle(.inline)
     }
 }
 

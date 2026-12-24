@@ -46,6 +46,8 @@ nonisolated struct Tree {
             .sorted { ($1.favorited ?? .distantPast, $0.id) < ($0.favorited ?? .distantPast, $1.id) }
     }
 
+    func favorites(by key: SortKey, descending: Bool) -> [Item] { Self.sorted(favorites, by: key, descending: descending) }
+
     /// Partly watched items with the seconds left, most recent first.
     func continueWatching(_ positions: [String: Position]) -> [(item: Item, left: Double)] {
         let recent = positions.sorted { $0.value.saved == $1.value.saved ? $0.key < $1.key : $0.value.saved > $1.value.saved }

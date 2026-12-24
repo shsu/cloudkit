@@ -29,12 +29,15 @@ struct BrowserView: View {
             rows: id == Tree.root ? [.favorites(model), continueWatching] : [], cell: cell
         )
         .toolbar {
-            Menu("More", systemImage: "ellipsis.circle") {
-                Button("Refresh") { Task { await model.refresh() } }
-                ClearCacheButton(model: model)
-                Text("Storage: \(model.tree.usage.bytes.formatted(.byteCount(style: .file))) in \(model.tree.usage.files) files")
+            ToolbarItem {
+                Menu("More", systemImage: "ellipsis.circle") {
+                    Menu("Sort") { SortPickers() }
+                    Button("Refresh") { Task { await model.refresh() } }
+                    ClearCacheButton(model: model)
+                    Text("Storage: \(model.tree.usage.bytes.formatted(.byteCount(style: .file))) in \(model.tree.usage.files) files")
+                }
             }
-            Button("Lock", systemImage: "lock") { model.lock() }
+            ToolbarItem(placement: .topBarPinnedTrailing) { Button("Lock", systemImage: "lock") { model.lock() } }
         }
     }
 

@@ -40,10 +40,10 @@ import SwiftUI
         }
         .commands {
             #if os(macOS)
-                CommandGroup(replacing: .newItem) {}  // one window only
+                MacCommands(model: model)
             #endif
             CommandGroup(after: .appInfo) {
-                Button("Lock Vault") { model.lock() }.keyboardShortcut("l")
+                Button("Lock Vault") { model.lock() }.keyboardShortcut("l").disabled(model.phase == .locked)
             }
         }
     }

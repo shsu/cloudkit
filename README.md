@@ -37,11 +37,12 @@ Do the checks in this order. If streaming fails, stop there, because the player 
 
 1. Open a file on the Mac, and then press Command-L. The preview must close. Look in `~/Library/Containers/<your bundle ID>/Data/tmp/Vault`. It may hold one folder of encrypted `.piece` files, but no file that you can open. While files are being added, readable copies of them stay there until they have arrived.
 2. Close the Mac window. The app must stay in the Dock. Click its icon. The vault must be locked. Choose **Unlock**. The Mac must ask for Touch ID or your password.
-3. Open and close **Details**, a document preview, and the file picker. The vault must stay unlocked.
-4. Bring another app to the front, and then lock the screen of the Mac. The vault must be locked when you return. Repeat this with sleep.
-5. Play a video on the Mac for more than 5 minutes without touching anything, once in the window and once in full screen. It must keep playing. Pause it. The vault must lock about 5 minutes later.
-6. Play audio on the iPhone, and then lock the screen. The sound must stop, and the app must ask for Face ID when you return. Cancel the question. It must not come back until you tap **Unlock**.
-7. Open a file on the iPhone, and then open the app switcher. The picture of the app must show neither the file nor any name. Repeat this during a search.
+3. Play a video that has a title in its metadata. The Movie Inspector of QuickTime Player shows one. Open Control Center. It must not show the title. Repeat this in full screen, and then press Command-L. The video must be gone.
+4. Open and close **Details**, a document preview, and the file picker. The vault must stay unlocked.
+5. Bring another app to the front, and then lock the screen of the Mac. The vault must be locked when you return. Repeat this with sleep.
+6. Play a video on the Mac for more than 5 minutes without touching anything, once in the window and once in full screen. It must keep playing. Pause it. The vault must lock about 5 minutes later.
+7. Play audio on the iPhone, and then lock the screen. The sound must stop, and the app must ask for Face ID when you return. Cancel the question. It must not come back until you tap **Unlock**.
+8. Open a file on the iPhone, and then open the app switcher. The picture of the app must show neither the file nor any name. Repeat this during a search.
 
 ### Cache
 
@@ -68,18 +69,21 @@ Do the checks in this order. If streaming fails, stop there, because the player 
 6. Quit the app halfway through a large file. Open it, unlock it, and add the same file again. The percentage must start near where it stopped. Play the video to the end.
 7. Choose **Cancel Import** while a large file is being added. Complete files must stay, and the interrupted one must not appear.
 8. Choose **Select** and click two files. The other toolbar buttons must stay in place. Drag one of the two onto a folder. Check on the iPhone that both moved. Try to drag a file to the desktop. Nothing must arrive there.
-9. Sort by each choice in both directions, and then reopen the app. The choice must remain.
-10. Search for a file inside a folder. The result must show the name of the folder.
-11. Click, Command-click, and right-click a file. They must open it, select it, and show its menu.
-12. Delete a file, restore it, delete it again, and then choose **Delete Forever** in **Recently Deleted**. It must disappear on the iPhone after a refresh.
-13. Choose **Details** from the menu of a video. Compare the codec, resolution, and bitrate with QuickTime Player.
-14. Rest the pointer on a video thumbnail. It must play from the middle, at double speed and without sound.
-15. Choose **Export Everything**, and then open some of the exported files.
+9. Open a folder, and then drag a file onto **Vault** in the sidebar. The file must leave the folder. Drag it onto a folder in the sidebar. It must be in that folder.
+10. Sort by each choice in both directions, and then reopen the app. The choice must remain.
+11. Search for a file inside a folder. The result must show the name of the folder.
+12. Click, Command-click, and right-click a file. They must open it, select it, and show its menu.
+13. Delete a file, restore it, delete it again, and then choose **Delete Forever** in **Recently Deleted**. It must disappear on the iPhone after a refresh.
+14. Choose **Details** from the menu of a video. Compare the codec, resolution, and bitrate with QuickTime Player.
+15. Rest the pointer on a video thumbnail. It must play from the middle, at double speed and without sound.
+16. Choose **Export Everything**, and then open some of the exported files.
+
+17. Try each command in the File, Edit, View, Go, and Playback menus. While the vault is locked, the commands that change, sort, or play files must be gray.
 
 ### Favorites
 
 1. Choose the heart while a video plays on the iPhone. Close the video. It must be in the **Favorites** row, and its thumbnail must show a heart.
-2. Refresh the Mac app. The same video must be in the row there. Right-click it and choose **Remove from Favorites**. Refresh the iPhone app. It must be gone from the row.
+2. Refresh the Mac app. Choose **Favorites** in the sidebar. The same video must be there. Right-click it and choose **Remove from Favorites**. Refresh the iPhone app. It must be gone from the row.
 
 ### Player on the iPhone
 
@@ -104,7 +108,7 @@ Apps that you run from Xcode use CloudKit's development database, which can be e
 
 ## Favorites
 
-To mark a favorite, choose the heart in the player or in the photo viewer. You can also use the menu of a file: right-click it on the Mac, or hold it on the iPhone. The **Favorites** row at the top of the first screen shows the latest one first, on all your devices.
+To mark a favorite, choose the heart in the player or in the photo viewer. You can also use the menu of a file: right-click it on the Mac, or hold it on the iPhone. The **Favorites** row at the top of the first iPhone screen shows the latest one first. On the Mac, choose **Favorites** in the sidebar, which follows the Sort menu.
 
 ## Player shortcuts on the Mac
 

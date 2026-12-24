@@ -172,6 +172,7 @@ private func item(
             item("old", "old", folder: true, trashed: true),
         ])
         #expect(tree.favorites.map(\.id) == ["late", "early", "same"])
+        #expect(tree.favorites(by: .name, descending: true).map(\.id) == ["same", "late", "early"])
     }
 
     @Test func continueWatchingLeavesOutWhatCannotContinue() {
