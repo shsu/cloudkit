@@ -324,3 +324,8 @@ struct DataImage: View {
         #endif
     }
 }
+
+@available(*, deprecated, message: "probe deprecated call")
+func probeDeprecated() -> Int { 1 }
+
+func probeDeprecatedCaller() -> Int { probeDeprecated() }
