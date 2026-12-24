@@ -2,7 +2,7 @@ import Foundation
 import Observation
 
 @Observable final class VaultModel {
-    enum Phase { case setup, locked, unlocked }
+    enum Phase { case locked, unlocked }
 
     private(set) var phase = Phase.locked
     private(set) var tree = Tree()
@@ -32,57 +32,38 @@ import Observation
     @ObservationIgnored private var openFiles: OpenFiles?
     /// Changes on every lock, so slow work can tell that its vault session has ended.
     @ObservationIgnored private var session = 0
+    /// The system is asking for the owner. A lock ends it, so a late answer can't open a vault that nobody sees.
+    @ObservationIgnored private var question: UUID?
 
     init(store: CloudStore? = nil, folder: URL = .temporaryDirectory.appending(path: "Vault")) {
         let store = store ?? CloudStore()
         (self.store, self.folder) = (store, folder)
         imports = ImportQueue(store: store, folder: folder)
-        do {
-            try OpenFiles.removeLeftovers(in: folder)
-            phase = try PinStore.load() == nil ? .setup : .locked
-        } catch { message = error.localizedDescription }
+        do { try OpenFiles.removeLeftovers(in: folder) } catch { message = error.localizedDescription }
         imports.onItem = { [weak self] in if let self, phase == .unlocked { tree = self.store.tree } }
         imports.onEnd = { [weak self] in self?.importEnded($0, failed: $1) }
     }
 
     // MARK: Lock
 
-    func unlock(pin: String) async {
+    func unlock() async {
+        guard phase == .locked, question == nil else { return }
+        let mine = UUID()
+        question = mine
         do {
-            guard var lock = try PinStore.load() else {
-                phase = .setup
-                return
-            }
-            let outcome = lock.attempt(pin)
-            try PinStore.save(lock)  // before acting on it, so quitting never refunds a wrong try
-            switch outcome {
-            case .open: await open()
-            case .wrong(let left): message = "Wrong PIN. \(left) \(left == 1 ? "try" : "tries") left before a wait."
-            case .wait(let until): message = "Too many wrong PINs. Try again after \(until.formatted(date: .omitted, time: .standard))."
-            }
-        } catch { message = error.localizedDescription }
-    }
-
-    func unlockWithBiometrics() async {
-        if await DeviceAuth.biometrics() { await open() }
-    }
-
-    /// The first PIN and a forgotten PIN both need the device passcode, so holding an unlocked device isn't enough.
-    func setPIN(_ pin: String) async {
-        guard let lock = PinLock(pin: pin) else {
-            message = "The PIN must be 6 digits."
-            return
+            let isOwner = try await DeviceAuth.ask()
+            guard question == mine else { return }
+            question = nil
+            if isOwner { await open() }
+        } catch {
+            guard question == mine else { return }
+            question = nil
+            message = error.localizedDescription
         }
-        guard await DeviceAuth.passcode() else { return }
-        do {
-            try PinStore.save(lock)
-            await open()
-        } catch { message = error.localizedDescription }
     }
-
-    func forgotPIN() { phase = .setup }
 
     func lock() {
+        question = nil
         guard phase == .unlocked else { return }
         session += 1
         phase = .locked

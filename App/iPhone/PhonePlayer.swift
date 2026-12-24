@@ -120,13 +120,14 @@ private struct PlayerControls: View {
                     .buttonStyle(.bordered)
                     .keyboardShortcut(.cancelAction)
             }
-            .padding()
-            .background(.black.opacity(0.5))
+            .padding(.horizontal)
+            .padding(.vertical, 8)
+            .background(.linearGradient(colors: [.black.opacity(0.7), .clear], startPoint: .top, endPoint: .bottom))
             Spacer()
             VStack(spacing: 0) {
-                LoadedBar(item: item, store: model.store)
                 Scrubber(player: player, duration: duration, target: target, dragged: $dragged, seek: seek)
-                HStack(spacing: 24) {
+                LoadedBar(item: item, store: model.store, isSlim: true)
+                HStack(spacing: 16) {
                     Button("Back 30 seconds", systemImage: "gobackward.30") { skip(-30) }.keyboardShortcut(.leftArrow, modifiers: [])
                     Button(isPlaying ? "Pause" : "Play", systemImage: isPlaying ? "pause.fill" : "play.fill", action: playOrPause).keyboardShortcut(
                         .space, modifiers: [])
@@ -138,11 +139,11 @@ private struct PlayerControls: View {
                         .accessibilityLabel("Speed").accessibilityValue("\(speed.formatted()) times")
                 }
                 .labelStyle(.iconOnly)
-                .font(.title)
-                .buttonStyle(.plain)
-                .padding()
+                .font(.title3)
+                .buttonStyle(ControlStyle())
             }
-            .background(.black.opacity(0.5))
+            .padding(.top, 24)  // where the shade fades out
+            .background(.linearGradient(colors: [.clear, .black.opacity(0.6), .black.opacity(0.8)], startPoint: .top, endPoint: .bottom))
         }
     }
 
@@ -187,6 +188,13 @@ private struct PlayerControls: View {
     }
 }
 
+/// Small symbols that are still easy to hit.
+private struct ControlStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.frame(minWidth: 44, minHeight: 44).contentShape(.rect).opacity(configuration.isPressed ? 0.5 : 1)
+    }
+}
+
 /// Redraws with the time, so that the rest of the player doesn't have to.
 private struct Scrubber: View {
     let player: AVPlayer
@@ -216,7 +224,7 @@ private struct Scrubber: View {
         .font(.caption)
         .monospacedDigit()
         .disabled(!duration.isFinite)
-        .padding([.horizontal, .top])
+        .padding(.horizontal)
         .accessibilityElement()
         .accessibilityLabel("Position")
         .accessibilityValue("\(lengthText(shown)) of \(total)")

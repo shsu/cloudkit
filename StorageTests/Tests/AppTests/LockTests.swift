@@ -11,13 +11,13 @@ extension T {
     let a = await device(); await a.add([try src("x.txt", "1"), try src("y.txt", "2")], to: ""); let ids = [try get(a, "x.txt").id, try get(a, "y.txt").id]; let gate = Gate()
     let out = dir.appending(path: "out"); try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true); db.onRead = { _ in _ = await gate.wait() }
     let export = Task { await a.export(ids, to: out) }; try await wait { gate.count == 1 }; gate.release(); try await wait { gate.count == 1 && a.activity == "Exporting 2 of 2…" }
-    a.lock(); await a.unlock(pin: "123456"); db.onSave = { _ in _ = await gate.wait() }; let new = Task { await a.addFolder(named: "d", in: "") }; try await wait { gate.count == 2 }
+    a.lock(); await a.unlock(); db.onSave = { _ in _ = await gate.wait() }; let new = Task { await a.addFolder(named: "d", in: "") }; try await wait { gate.count == 2 }
     gate.release(); await export.value; #expect(a.message == "The vault locked, so the export stopped after 1 of 2 items."); #expect(a.activity == "Creating folder…", "the next session's own line stays"); gate.release(); await new.value
   }
   /// Photos can take minutes to hand over what was picked, and the vault may lock before that.
   @Test func filesAddedWhileLockedArriveWithoutTheirNames() async throws {
     let a = await device(); a.lock(); await a.add([try src("x.txt", "hello"), dir.appending(path: "gone.txt")], to: "")
-    #expect(a.message == "1 of 2 files weren’t added." && a.tree.items.isEmpty && a.store.tree.items.isEmpty); await a.unlock(pin: "123456"); #expect(top(a) == ["x.txt"])
+    #expect(a.message == "1 of 2 files weren’t added." && a.tree.items.isEmpty && a.store.tree.items.isEmpty); await a.unlock(); #expect(top(a) == ["x.txt"])
   }
   /// A tap starts a task, and the vault can lock before the task runs.
   @Test func aLateTapOpensNothing() async throws {
@@ -26,10 +26,10 @@ extension T {
   }
   /// The decrypted copy would answer even without the file.
   @Test func aPieceDecryptedDuringALockIsNotKept() async throws {
-    let a = await device(); let b = VaultModel(store: CloudStore(database: db, folder: dir.appending(path: "cache/b"), pieceSize: 4 << 20, kept: 64, ahead: 32), folder: dir.appending(path: "b")); a.lock(); await b.unlock(pin: "123456")
+    let a = await device(); let b = VaultModel(store: CloudStore(database: db, folder: dir.appending(path: "cache/b"), pieceSize: 4 << 20, kept: 64, ahead: 32), folder: dir.appending(path: "b")); a.lock(); await b.unlock()
     await b.add([try src("v.mp4", String(repeating: "abcd", count: 1 << 20))], to: ""); let v = try get(b, "v.mp4"); _ = try await b.store.piece(0, of: v); await relock(b)
     let read = Task { try await b.store.piece(0, of: v) }; try await wait { b.store.loadedEnd(of: v) == v.size }; b.lock(); await #expect(throws: VaultError.self, "the lock came while the piece was being decrypted") { try await read.value }
-    await b.unlock(pin: "123456"); for file in cached() { try FileManager.default.removeItem(at: file) }; db.asked = []; _ = try await b.store.piece(0, of: v); #expect(db.asked == ["\(v.id).0"])
+    await b.unlock(); for file in cached() { try FileManager.default.removeItem(at: file) }; db.asked = []; _ = try await b.store.piece(0, of: v); #expect(db.asked == ["\(v.id).0"])
   }
 
   // MARK: Playback in an open vault
@@ -47,8 +47,18 @@ extension T {
   /// Both pages start from the beginning, so their change tokens can't tell them apart.
   @Test func aPageFromBeforeTheListStartedOverIsIgnored() async throws {
     let a = await device(); await a.add([try src("x.txt", "1"), try src("y.txt", "2"), try src("z.txt", "3")], to: ""); a.lock(); let gate = Gate(); let db = db
-    db.onPage = { _ = await gate.wait() }; let old = Task { await a.unlock(pin: "123456") }; try await wait { gate.count == 1 }
+    db.onPage = { _ = await gate.wait() }; let old = Task { await a.unlock() }; try await wait { gate.count == 1 }
     db.onPage = { db.failNext = .changeTokenExpired; db.onPage = { _ = await gate.wait() } }; let new = Task { try await a.store.refresh() }; try await wait { gate.count == 2 }
     gate.release(); try await settle(); #expect(a.store.tree.items.isEmpty, "the new list hasn't arrived yet"); db.onPage = nil; while gate.count > 0 { gate.release() }; await old.value; try await new.value; #expect(a.store.tree.items.count == 3)
+  }
+
+  // MARK: Unlocking
+
+  /// The app goes to the background during the question and comes back. The first question ends after the second began.
+  @Test(arguments: [false, true]) func anAnswerCountsOnlyForItsOwnQuestion(first: Bool) async throws {
+    let a = await device(); a.lock(); let gate = Gate(); DeviceAuth.onAsk = { DeviceAuth.ok = await gate.wait() }
+    let one = Task { await a.unlock() }; try await wait { gate.count == 1 }; a.lock(); let two = Task { await a.unlock() }; try await wait { gate.count == 2 }
+    gate.release(first); await one.value; #expect(a.phase == .locked, "old answer opened it")
+    gate.release(true); await two.value; #expect(a.phase == .unlocked, "the new answer was dropped")
   }
 }

@@ -4,7 +4,7 @@ Status: approved on 2026-12-23. Nothing described here is built yet unless "What
 
 ## Intent
 
-CloudVault is a private media library for one person. It recreates what was useful about Dropbox Vault: files that open only behind Face ID, Touch ID, or a PIN, and that don't show up in Finder, Files, Photos, or iCloud Drive.
+CloudVault is a private media library for one person. It recreates what was useful about Dropbox Vault: files that open only behind Face ID, Touch ID, or the device passcode, and that don't show up in Finder, Files, Photos, or iCloud Drive.
 
 The owner adds and organizes videos on the Mac. They watch on the iPhone, on the couch or while traveling. Today both versions are nearly the same app. This design gives each device its own job.
 
@@ -50,7 +50,7 @@ The current app is about 1,900 lines of Swift. It has never been built in Xcode 
 | Area | State |
 | --- | --- |
 | Storage | Upload in pieces, streaming, rename, move, Recently Deleted, restore, delete forever, export |
-| Locking | Face ID, Touch ID, or a 6-digit PIN. Locks when the iPhone app goes to the background. On the Mac, locks after 5 idle minutes, on sleep, and on screen lock. Known bug: closing the Mac window leaves the vault unlocked |
+| Locking | The system prompt, with Face ID or Touch ID and the device passcode as the fallback. Locks when the iPhone app goes to the background. On the Mac, locks after 5 idle minutes, on sleep, and on screen lock. Known bug: closing the Mac window leaves the vault unlocked |
 | Player | Play, pause, back 30 seconds, forward 30 and 60 seconds, 1×, 1.25×, and 1.5×, loading bar, resume on the same device |
 | Browser | Thumbnail grid, video lengths, details, muted 2× preview from the middle |
 | Mac only | Select several items, move, export, delete |
@@ -70,7 +70,7 @@ The owner chose the first. The app already has this shape, and separate releases
 
 One Xcode target builds both apps. The code is split into three parts:
 
-- **Shared:** storage, cache, vault state, PIN and biometrics, the player engine, the photo viewer, thumbnails, and the grid cell.
+- **Shared:** storage, cache, vault state, the system unlock prompt, the player engine, the photo viewer, thumbnails, and the grid cell.
 - **Mac:** the manager window, selection, sorting, search, import, drag and drop, and Mac lock triggers.
 - **iPhone:** the browsing screen, the touch player, and iPhone lock triggers.
 
@@ -141,7 +141,7 @@ Locking currently deletes the cache, and the cache holds 1 GB. After this change
 - The cache becomes unreadable when the app's process ends, because the key exists only in memory. The leftover files take up space until the next launch, which deletes them. iOS can end an app in the background at any time, so a loaded film isn't guaranteed to survive a long break.
 - Readable copies made for Quick Look are still deleted on every lock.
 
-The cost is that the cache key stays in memory while the vault is locked. That is acceptable here, because the PIN has never protected against someone who can read the app's memory.
+The cost is that the cache key stays in memory while the vault is locked. That is acceptable here, because the lock has never protected against someone who can read the app's memory.
 
 ### How the 10 GB is used
 

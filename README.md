@@ -1,6 +1,6 @@
 # Set up CloudVault
 
-CloudVault is a private photo, video, and audio library that opens with Face ID, Touch ID, or a 6-digit PIN. You add and organize files on the Mac. The iPhone app only plays them. It keeps your files in your private iCloud database, so they don't appear in Finder, Files, or iCloud Drive.
+CloudVault is a private photo, video, and audio library that opens with Face ID or Touch ID. Your device passcode or Mac password also opens it. You add and organize files on the Mac. The iPhone app only plays them. It keeps your files in your private iCloud database, so they don't appear in Finder, Files, or iCloud Drive.
 
 You need Xcode 27, macOS 27, iOS 27, and a paid Apple Developer Program membership.
 
@@ -19,7 +19,7 @@ You need Xcode 27, macOS 27, iOS 27, and a paid Apple Developer Program membersh
 3. Open `CloudVault.xcodeproj`.
 4. Under **Signing & Capabilities**, check that the iCloud container is selected and shows no error. Don't choose a team or change the container there, because Xcode would write your IDs into files that Git uploads.
 5. Choose **My Mac** or your iPhone, and then run the app.
-6. Choose a PIN. The app asks for your device passcode first.
+6. Unlock the vault. The iPhone asks by itself when you open the app. On the Mac, choose **Unlock** or press Return.
 
 ## Check it with test files
 
@@ -36,11 +36,11 @@ Do the checks in this order. If streaming fails, stop there, because the player 
 ### Locking
 
 1. Open a file on the Mac, and then press Command-L. The preview must close. Look in `~/Library/Containers/<your bundle ID>/Data/tmp/Vault`. It may hold one folder of encrypted `.piece` files, but no file that you can open. While files are being added, readable copies of them stay there until they have arrived.
-2. Close the Mac window. The app must stay in the Dock. Click its icon. The app must ask for Touch ID or your PIN.
+2. Close the Mac window. The app must stay in the Dock. Click its icon. The vault must be locked. Choose **Unlock**. The Mac must ask for Touch ID or your password.
 3. Open and close **Details**, a document preview, and the file picker. The vault must stay unlocked.
 4. Bring another app to the front, and then lock the screen of the Mac. The vault must be locked when you return. Repeat this with sleep.
 5. Play a video on the Mac for more than 5 minutes without touching anything, once in the window and once in full screen. It must keep playing. Pause it. The vault must lock about 5 minutes later.
-6. Play audio on the iPhone, and then lock the screen. The sound must stop, and the app must ask for your PIN or Face ID when you return.
+6. Play audio on the iPhone, and then lock the screen. The sound must stop, and the app must ask for Face ID when you return. Cancel the question. It must not come back until you tap **Unlock**.
 7. Open a file on the iPhone, and then open the app switcher. The picture of the app must show neither the file nor any name. Repeat this during a search.
 
 ### Cache
@@ -65,15 +65,16 @@ Do the checks in this order. If streaming fails, stop there, because the player 
 3. While files are being added, open a folder, play a video, and rename a file. All of that must work.
 4. Lock the vault while files are being added, and unlock it later. The files must be there, and the lock screen must not have shown any name.
 5. Turn Wi-Fi off for a minute while a large file is being added. The app must wait, and then carry on from the same place.
-6. Choose **Cancel Import** while a large file is being added. Complete files must stay, and the interrupted one must not appear.
-7. Drag two selected files onto a folder. Check on the iPhone that both moved. Try to drag a file to the desktop. Nothing must arrive there.
-8. Sort by each choice in both directions, and then reopen the app. The choice must remain.
-9. Search for a file inside a folder. The result must show the name of the folder.
-10. Click, Command-click, and right-click a file. They must open it, select it, and show its menu.
-11. Delete a file, restore it, delete it again, and then choose **Delete Forever** in **Recently Deleted**. It must disappear on the iPhone after a refresh.
-12. Choose **Details** from the menu of a video. Compare the codec, resolution, and bitrate with QuickTime Player.
-13. Rest the pointer on a video thumbnail. It must play from the middle, at double speed and without sound.
-14. Choose **Export Everything**, and then open some of the exported files.
+6. Quit the app halfway through a large file. Open it, unlock it, and add the same file again. The percentage must start near where it stopped. Play the video to the end.
+7. Choose **Cancel Import** while a large file is being added. Complete files must stay, and the interrupted one must not appear.
+8. Choose **Select** and click two files. The other toolbar buttons must stay in place. Drag one of the two onto a folder. Check on the iPhone that both moved. Try to drag a file to the desktop. Nothing must arrive there.
+9. Sort by each choice in both directions, and then reopen the app. The choice must remain.
+10. Search for a file inside a folder. The result must show the name of the folder.
+11. Click, Command-click, and right-click a file. They must open it, select it, and show its menu.
+12. Delete a file, restore it, delete it again, and then choose **Delete Forever** in **Recently Deleted**. It must disappear on the iPhone after a refresh.
+13. Choose **Details** from the menu of a video. Compare the codec, resolution, and bitrate with QuickTime Player.
+14. Rest the pointer on a video thumbnail. It must play from the middle, at double speed and without sound.
+15. Choose **Export Everything**, and then open some of the exported files.
 
 ### Player on the iPhone
 
@@ -109,7 +110,9 @@ Apps that you run from Xcode use CloudKit's development database, which can be e
 
 The app remembers where you stopped, on all your devices. It starts from the beginning if you stopped in the first 10 seconds or the last 5%, or if the recording is shorter than a minute.
 
-If the connection drops during an upload, the app waits and carries on from the same place. It gives up after about 15 minutes without a connection. Quitting the app during an upload means that you have to add the unfinished files again.
+If the connection drops during an upload, the app waits and carries on from the same place. It gives up after about 15 minutes without a connection. If you quit the app during an upload, add the unfinished files again.
+
+When you add a file again within 7 days, on the same Mac, the app carries on from the part that arrived. It first checks that this part is still in iCloud and matches the file. If the file changed, the upload starts from the beginning. The unfinished part counts toward your iCloud storage. The app deletes it at a refresh after the 7 days, or at the next refresh if you choose **Cancel Import**.
 
 When you add a folder, the app skips hidden files, links, and packages, and tells you how many it skipped.
 
@@ -128,7 +131,7 @@ The app plays the formats that Apple's player supports, such as MP4, MOV, MP3, a
 - Don't delete the app's data in iCloud settings. That erases the files on every device.
 - Turn on Advanced Data Protection if you don't want Apple to hold the keys.
 
-The PIN locks the app. It doesn't encrypt anything. Anyone who knows your device passcode can set a new PIN.
+The lock belongs to the device. It doesn't encrypt anything. Anyone who knows your iPhone passcode or Mac password can open the vault.
 
 ## Test the code
 

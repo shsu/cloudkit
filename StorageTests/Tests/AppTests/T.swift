@@ -5,9 +5,9 @@ import Testing
 
 @Suite(.serialized) final class T {
   let db = CKDatabase(); let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-  init() { DeviceAuth.ok = true; PinStore.lock = nil; PinStore.broken = false; UserDefaults.standard.removeObject(forKey: "pendingUploads"); UserDefaults.standard.removeObject(forKey: "positions") }
+  init() { DeviceAuth.ok = true; DeviceAuth.error = nil; DeviceAuth.onAsk = nil; UserDefaults.standard.removeObject(forKey: "pendingUploads"); UserDefaults.standard.removeObject(forKey: "unfinishedUploads"); UserDefaults.standard.removeObject(forKey: "positions") }
   func src(_ n: String, _ t: String) throws -> URL { let d = dir.appending(path: "src"); try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true); let u = d.appending(path: n); try Data(t.utf8).write(to: u); return u }
-  func device(_ n: String = "a") async -> VaultModel { PinStore.lock = nil; let m = VaultModel(store: CloudStore(database: db, folder: dir.appending(path: "cache/\(n)"), pieceSize: 4, kept: 64, ahead: 32), folder: dir.appending(path: n)); await m.setPIN("123456"); return m }
+  func device(_ n: String = "a") async -> VaultModel { let m = VaultModel(store: CloudStore(database: db, folder: dir.appending(path: "cache/\(n)"), pieceSize: 4, kept: 64, ahead: 32), folder: dir.appending(path: n)); await m.unlock(); return m }
   func files(_ n: String = "a") -> [String] { (FileManager.default.enumerator(atPath: dir.appending(path: n).path)?.allObjects as? [String] ?? []).filter { $0.hasSuffix(".txt") } }
   func top(_ m: VaultModel) -> [String] { m.tree.children(of: Tree.root).map(\.name) }
   func get(_ m: VaultModel, _ n: String) throws -> Item { try #require(m.tree.items.values.first { $0.name == n }) }
@@ -20,7 +20,7 @@ import Testing
     #expect(db.staged.allSatisfy { !FileManager.default.fileExists(atPath: $0.path) })
     b.lock(); #expect(b.preview == nil && b.tree.items.isEmpty && files("b").isEmpty)
     await b.show(Item(id: "x", name: "x", parent: "", isFolder: false, size: 1, pieceSize: 4, added: .now, trashed: nil)); #expect(b.preview == nil)
-    await b.unlock(pin: "123456"); #expect(top(b).count == 3)
+    await b.unlock(); #expect(top(b).count == 3)
   }
   @Test func lockDuringDownloadLeavesNothing() async throws {
     let a = await device(); await a.add([try src("x.txt", "hello")], to: ""); let i = try get(a, "x.txt")
@@ -31,7 +31,7 @@ import Testing
     let a = await device(); await a.add([try src("x.txt", "1")], to: "")
     db.delay = .milliseconds(100); let r = Task { await a.refresh() }; let s = try src("y.txt", "2"); let u = Task { await a.add([s], to: "") }
     try await Task.sleep(for: .milliseconds(30)); a.lock(); await r.value; await u.value
-    #expect(a.tree.items.isEmpty && a.phase == .locked); db.delay = .zero; await a.unlock(pin: "123456"); #expect(top(a) == ["x.txt", "y.txt"]); #expect(files().isEmpty)
+    #expect(a.tree.items.isEmpty && a.phase == .locked); db.delay = .zero; await a.unlock(); #expect(top(a) == ["x.txt", "y.txt"]); #expect(files().isEmpty)
   }
   @Test func staleRenameIsRefusedThenWorks() async throws {
     let a = await device(); await a.add([try src("x.txt", "hello")], to: ""); let b = await device("b")
@@ -62,16 +62,19 @@ import Testing
     #expect(a.message?.contains("x.txt: Your iCloud storage is full") == true); #expect(top(a) == ["y.txt"])
     db.failNext = .changeTokenExpired; a.message = nil; await a.refresh(); #expect(top(a) == ["y.txt"] && a.message == nil)
   }
-  @Test func pinRules() async throws {
-    let a = await device(); a.lock(); for _ in 0..<5 { await a.unlock(pin: "000000") }; await a.unlock(pin: "123456"); #expect(a.phase == .locked)
-    let again = VaultModel(store: CloudStore(database: db, folder: dir.appending(path: "cache"), pieceSize: 4, kept: 64, ahead: 32), folder: dir.appending(path: "a")); await again.unlock(pin: "123456"); #expect(again.phase == .locked)
-    again.forgotPIN(); DeviceAuth.ok = false; await again.setPIN("111111"); #expect(again.phase != .unlocked); await again.unlockWithBiometrics(); #expect(again.phase != .unlocked)
-    PinStore.broken = true; let c = VaultModel(store: CloudStore(database: db, folder: dir.appending(path: "cache"), pieceSize: 4, kept: 64, ahead: 32), folder: dir.appending(path: "a")); #expect(c.phase == .locked && c.message != nil); await c.unlock(pin: "123456"); #expect(c.phase == .locked)
+  @Test func onlyTheDeviceOwnerOpensIt() async throws {
+    let a = await device(); await a.add([try src("x.txt", "1")], to: ""); a.lock(); DeviceAuth.ok = false; await a.unlock(); #expect(a.phase == .locked && a.message == nil && a.tree.items.isEmpty, "a cancel says nothing")
+    DeviceAuth.error = CocoaError(.featureUnsupported); await a.unlock(); #expect(a.phase == .locked && a.message != nil); DeviceAuth.error = nil; DeviceAuth.ok = true; await a.unlock(); #expect(top(a) == ["x.txt"])
+  }
+  /// The window closes or the phone app goes to the background while the system still asks.
+  @Test func aLockDuringTheQuestionKeepsItLocked() async throws {
+    let a = await device(); a.lock(); let gate = Gate(); DeviceAuth.onAsk = { _ = await gate.wait() }; let unlock = Task { await a.unlock() }; try await wait { gate.count == 1 }; await a.unlock(); #expect(gate.count == 1, "one question at a time")
+    a.lock(); gate.release(); await unlock.value; #expect(a.phase == .locked); DeviceAuth.onAsk = nil; await a.unlock(); #expect(a.phase == .unlocked)
   }
 
   @Test func lockStopsPlaybackItself() async throws {
     let a = await device(); var stops = 0; a.stopPlayback = { stops += 1 }; a.lock(); #expect(stops == 1); a.lock(); #expect(stops == 1)
-    await a.unlock(pin: "123456"); a.lock(); #expect(stops == 1)
+    await a.unlock(); a.lock(); #expect(stops == 1)
   }
   func long(_ m: VaultModel, pieces: Int) async throws -> Item { await m.add([try src("v.mp4", String(repeating: "abcd", count: pieces))], to: ""); return try get(m, "v.mp4") }
   func settle() async throws { try await Task.sleep(for: .milliseconds(150)) }
@@ -138,7 +141,7 @@ import Testing
   }
   @Test func remembersWhereAVideoStopped() async throws {
     let a = await device(); await a.add([try src("v.mp4", "abcd")], to: ""); let v = try get(a, "v.mp4"); #expect(a.position(of: v) == nil)
-    a.stopPlayback = { a.stopped(v, at: 200, duration: 600) }; a.lock(); await a.unlock(pin: "123456"); #expect(a.position(of: v) == 200)
+    a.stopPlayback = { a.stopped(v, at: 200, duration: 600) }; a.lock(); await a.unlock(); #expect(a.position(of: v) == 200)
     a.stopped(v, at: 595, duration: 600); #expect(a.position(of: v) == nil)
   }
   @Test func lockHidesDetails() async throws {
@@ -153,11 +156,11 @@ import Testing
   @Test func bigFileInPiecesRoundTrips() async throws {
     let a = await device(); let text = String((0..<103).map { Character(UnicodeScalar(65 + $0 % 26)!) }); await a.add([try src("x.txt", text)], to: "")
     #expect(db.count("Pieces") == 26 && pending == 0); await a.show(try get(a, "x.txt")); #expect(try String(contentsOf: #require(a.preview), encoding: .utf8) == text)
-    let i = try get(a, "x.txt"); a.lock(); await a.unlock(pin: "123456"); let b = await device("b"); db.asked = []; _ = try await b.store.piece(20, of: i); try await wait { loaded(b, i, through: 25) }; try await Task.sleep(for: .milliseconds(50)); #expect(Set(db.asked) == Set((20..<26).map { "\(i.id).\($0)" }), "a skip loads from there on, nothing before")
+    let i = try get(a, "x.txt"); a.lock(); await a.unlock(); let b = await device("b"); db.asked = []; _ = try await b.store.piece(20, of: i); try await wait { loaded(b, i, through: 25) }; try await Task.sleep(for: .milliseconds(50)); #expect(Set(db.asked) == Set((20..<26).map { "\(i.id).\($0)" }), "a skip loads from there on, nothing before")
     await a.moveToTrash(i); await a.deleteForever(i); #expect(db.count("Pieces") == 0 && db.count("Items") == 0)
   }
   @Test func failedUploadIsNotListedAndIsCleanedUp() async throws {
-    let a = await device(); a.store.uploadTries = 1; db.failSaving = ".5"; await a.add([try src("x.txt", String(repeating: "a", count: 40))], to: "")
+    let a = await device(); a.store.uploadTries = 1; a.store.keepsUnfinished = 0; db.failSaving = ".5"; await a.add([try src("x.txt", String(repeating: "a", count: 40))], to: "")
     #expect(a.message?.contains("x.txt") == true && db.count("Items") == 0 && db.count("Pieces") > 0 && a.tree.items.isEmpty); await a.refresh(); #expect(db.count("Pieces") == 0 && pending == 0)
   }
   @Test func lostConfirmationKeepsTheFile() async throws {
@@ -196,7 +199,7 @@ import Testing
   }
   @Test func uploadFinishesAfterALockWhileWaiting() async throws {
     let a = await device(); a.store.retryDelay = .milliseconds(5); db.offline = true; let f = try bigFile(); let t = Task { await a.add([f], to: "") }
-    try await wait { a.imports.progress?.contains("Waiting for iCloud") == true }; a.lock(); db.offline = false; await t.value; #expect(a.tree.items.isEmpty && a.store.tree.items.isEmpty && a.message == nil); await a.unlock(pin: "123456"); a.message = "Added 1"; try await arrived(a)
+    try await wait { a.imports.progress?.contains("Waiting for iCloud") == true }; a.lock(); db.offline = false; await t.value; #expect(a.tree.items.isEmpty && a.store.tree.items.isEmpty && a.message == nil); await a.unlock(); a.message = "Added 1"; try await arrived(a)
   }
   @Test func restoredElsewhereIsNotDeleted() async throws {
     let a = await device(); await a.add([try src("x.txt", "hello")], to: ""); let x = try get(a, "x.txt"); await a.moveToTrash(x); let b = await device("b"); await b.restore(x)

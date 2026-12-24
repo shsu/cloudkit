@@ -27,7 +27,7 @@ extension T {
   func letGo(_ gate: Gate) { db.onSave = nil; while gate.count > 0 { gate.release() } }
   /// Nothing that a screen could show has a name in it. Test files have an "x" or a "Trip" in theirs.
   func showsNoName(_ a: VaultModel) -> Bool { a.tree.items.isEmpty && a.store.tree.items.isEmpty && [a.imports.progress, a.activity, a.message].allSatisfy { !($0 ?? "").contains("x.") && !($0 ?? "").contains("Trip") } }
-  func relockQuietly(_ a: VaultModel) async { a.message = nil; a.lock(); await a.unlock(pin: "123456") }
+  func relockQuietly(_ a: VaultModel) async { a.message = nil; a.lock(); await a.unlock() }
 
   // MARK: Folders
 
@@ -66,7 +66,7 @@ extension T {
     let a = await device(); a.store.retryDelay = .milliseconds(5); let trip = try onDisk("Trip/x.txt").appending(path: "Trip"); db.offline = true
     let add = Task { await a.add([trip], to: "") }; try await wait { a.imports.progress?.contains("Waiting for iCloud") == true }; #expect(a.imports.progress?.contains("Waiting for iCloud") == true)
     if isLocked { a.lock() }; db.loseReply = true; db.offline = false; await add.value
-    if isLocked { #expect(showsNoName(a) && a.message == nil); await a.unlock(pin: "123456") }
+    if isLocked { #expect(showsNoName(a) && a.message == nil); await a.unlock() }
     #expect(paths(a) == ["Trip", "Trip/x.txt"] && db.count("Items") == 2 && a.message?.hasPrefix("Added 2.") == true)
   }
 
@@ -119,19 +119,19 @@ extension T {
   }
   @Test(arguments: [false, true]) func aLockForgetsNoTakenName(unlocks: Bool) async throws {
     let a = await device(); await a.add([try src("x.txt", "old")], to: ""); let gate = hold(pieces: true); let (new, y) = (try onDisk("x.txt").appending(path: "x.txt"), try src("y.x.txt", "1")); let add = Task { await a.add([new, y], to: "") }
-    try await wait { gate.count == 1 }; a.lock(); #expect(showsNoName(a)); if unlocks { await a.unlock(pin: "123456") }
+    try await wait { gate.count == 1 }; a.lock(); #expect(showsNoName(a)); if unlocks { await a.unlock() }
     gate.release(); try await wait { gate.count == 1 }; if !unlocks { #expect(showsNoName(a) && a.imports.progress != nil) } else { #expect(top(a) == ["x 2.txt", "x.txt"], "a file that finishes after the unlock shows up") }
-    letGo(gate); await add.value; if !unlocks { #expect(showsNoName(a) && a.message == nil); await a.unlock(pin: "123456") }
+    letGo(gate); await add.value; if !unlocks { #expect(showsNoName(a) && a.message == nil); await a.unlock() }
     #expect(top(a) == ["x 2.txt", "x.txt", "y.x.txt"]); #expect(try await content(a, try get(a, "x 2.txt")) == "x.txt")
   }
   @Test func aFolderCreatedAfterALockAvoidsATakenName() async throws {
     let a = await device(); await a.addFolder(named: "Trip", in: ""); let gate = hold(pieces: true); let (x, trip) = (try src("x.txt", "1"), try onDisk("Trip/a.x.txt").appending(path: "Trip"))
     let add = Task { await a.add([x], to: "") }; try await wait { gate.count == 1 }; let folder = Task { await a.add([trip], to: "") }; a.lock(); letGo(gate); await add.value; await folder.value; #expect(showsNoName(a))
-    await a.unlock(pin: "123456"); #expect(paths(a) == ["Trip", "Trip 2", "Trip 2/a.x.txt", "x.txt"])
+    await a.unlock(); #expect(paths(a) == ["Trip", "Trip 2", "Trip 2/a.x.txt", "x.txt"])
   }
   @Test func aNameFromAnotherDeviceIsRememberedThroughALock() async throws {
     let a = await device(); let b = await device("b"); let gate = hold(pieces: true); let x = try onDisk("x.txt").appending(path: "x.txt"); let add = Task { await a.add([x], to: "") }; try await wait { gate.count == 1 }
-    db.onSave = nil; await b.add([try src("x.txt", "theirs")], to: ""); await a.refresh(); #expect(top(a) == ["x.txt"]); a.lock(); letGo(gate); await add.value; await a.unlock(pin: "123456")
+    db.onSave = nil; await b.add([try src("x.txt", "theirs")], to: ""); await a.refresh(); #expect(top(a) == ["x.txt"]); a.lock(); letGo(gate); await add.value; await a.unlock()
     #expect(top(a) == ["x 2.txt", "x.txt"]); #expect(try await content(a, try get(a, "x.txt")) == "theirs")
   }
   /// The stand-in lists 2 records per page.
@@ -139,13 +139,13 @@ extension T {
     let a = await device(); await a.add([try src("1.txt", "1"), try src("2.txt", "1"), try src("x.txt", "old")], to: ""); let gate = hold(pieces: true); let new = try onDisk("x.txt").appending(path: "x.txt")
     let add = Task { await a.add([new], to: "") }; try await wait { gate.count == 1 }; a.lock(); var asked = 0
     db.onChanges = { zone in if zone == "Items" { try await MainActor.run { asked += 1; if asked == page { throw CKError(.networkFailure) } } } }
-    await a.unlock(pin: "123456"); #expect(asked == page && a.tree.items.count == (page - 1) * 2); db.onChanges = nil; letGo(gate); await add.value
+    await a.unlock(); #expect(asked == page && a.tree.items.count == (page - 1) * 2); db.onChanges = nil; letGo(gate); await add.value
     await relockQuietly(a); #expect(top(a) == ["1.txt", "2.txt", "x 2.txt", "x.txt"])
   }
   @Test func aFolderMadeAfterAFailedRefreshKeepsItsName() async throws {
     let a = await device(); let gate = hold(pieces: true); let (x, trip) = (try src("x.txt", "1"), try onDisk("Trip/a.x.txt").appending(path: "Trip")); let add = Task { await a.add([x], to: "") }; try await wait { gate.count == 1 }
-    let folder = Task { await a.add([trip], to: "") }; a.lock(); db.failNext = .networkFailure; await a.unlock(pin: "123456"); #expect(a.message != nil); await a.addFolder(named: "Trip", in: ""); #expect(top(a) == ["Trip"])
-    a.lock(); letGo(gate); await add.value; await folder.value; await a.unlock(pin: "123456"); #expect(paths(a) == ["Trip", "Trip 2", "Trip 2/a.x.txt", "x.txt"])
+    let folder = Task { await a.add([trip], to: "") }; a.lock(); db.failNext = .networkFailure; await a.unlock(); #expect(a.message != nil); await a.addFolder(named: "Trip", in: ""); #expect(top(a) == ["Trip"])
+    a.lock(); letGo(gate); await add.value; await folder.value; await a.unlock(); #expect(paths(a) == ["Trip", "Trip 2", "Trip 2/a.x.txt", "x.txt"])
   }
 
   // MARK: An import that starts without the whole list
@@ -155,22 +155,22 @@ extension T {
     let a = await device(); await a.add([try src("1.txt", "1"), try src("2.txt", "1"), try src("x.txt", "old")], to: ""); await a.refresh(); a.message = nil; a.lock(); a.store.retryDelay = .milliseconds(5); var asked = 0
     if isOffline { db.onChanges = { zone in if zone == "Items" { try await MainActor.run { asked += 1; if asked == 2 { throw CKError(.networkFailure) } } } } }
     await a.addPicked([try onDisk("Picked/x.txt").appending(path: "Picked/x.txt")], to: ""); #expect(showsNoName(a) && a.message == nil && (!isOffline || asked == 3))
-    db.onChanges = nil; await a.unlock(pin: "123456"); #expect(top(a) == ["1.txt", "2.txt", "x 2.txt", "x.txt"], "\(top(a))"); #expect(try await content(a, try get(a, "x.txt")) == "old")
+    db.onChanges = nil; await a.unlock(); #expect(top(a) == ["1.txt", "2.txt", "x 2.txt", "x.txt"], "\(top(a))"); #expect(try await content(a, try get(a, "x.txt")) == "old")
   }
   @Test func aFolderDroppedDuringTheFirstRefreshGetsAFreeName() async throws {
     let a = await device(); await a.addFolder(named: "Trip", in: ""); await a.refresh(); a.lock(); let trip = try onDisk("Trip/x.txt").appending(path: "Trip"); let gate = Gate()
-    db.onPage = { _ = await gate.wait() }; let unlock = Task { await a.unlock(pin: "123456") }; try await wait { gate.count == 1 }; db.onPage = nil; await a.add([trip], to: ""); gate.release(); await unlock.value
+    db.onPage = { _ = await gate.wait() }; let unlock = Task { await a.unlock() }; try await wait { gate.count == 1 }; db.onPage = nil; await a.add([trip], to: ""); gate.release(); await unlock.value
     #expect(paths(a) == ["Trip", "Trip 2", "Trip 2/x.txt"], "\(paths(a))")
   }
   @Test func aFileDroppedAfterAFailedRefreshGetsAFreeName() async throws {
-    let a = await device(); await a.add([try src("x.txt", "old")], to: ""); await a.refresh(); a.lock(); db.failNext = .networkFailure; await a.unlock(pin: "123456"); #expect(a.tree.items.isEmpty)
+    let a = await device(); await a.add([try src("x.txt", "old")], to: ""); await a.refresh(); a.lock(); db.failNext = .networkFailure; await a.unlock(); #expect(a.tree.items.isEmpty)
     await a.add([try onDisk("x.txt").appending(path: "x.txt")], to: ""); await a.refresh(); #expect(top(a) == ["x 2.txt", "x.txt"], "\(top(a))")
   }
   /// A folder is the first thing that needs a name, and nothing was saved yet.
   @Test func cancelEndsTheWaitForTheNames() async throws {
     let a = await device(); a.lock(); a.store.retryDelay = .seconds(30); db.offline = true; let trip = try onDisk("Trip/x.txt").appending(path: "Trip"); let add = Task { await a.add([trip], to: "") }
     try await wait { a.imports.progress?.contains("Waiting for iCloud") == true }; let start = ContinuousClock.now; #expect(db.saveTimes.isEmpty && showsNoName(a)); a.imports.cancel(); await add.value; #expect(.now - start < .seconds(20) && a.imports.progress == nil)
-    db.offline = false; await a.unlock(pin: "123456"); #expect(a.message == "Cancelled. Added 0 of 2." && a.tree.items.isEmpty, "\(a.message ?? "")")
+    db.offline = false; await a.unlock(); #expect(a.message == "Cancelled. Added 0 of 2." && a.tree.items.isEmpty, "\(a.message ?? "")")
   }
 
   // MARK: Names of unfinished saves
@@ -220,7 +220,7 @@ extension T {
     let a = await device(); await a.addFolder(named: "d", in: ""); let d = try get(a, "d"); let base = try onDisk("Trip/x.txt"); let name = isFolder ? "Trip" : "x.txt"; let gate = Gate(); let db = db
     db.onReply = { if !$0.contains(".") { db.onReply = nil; _ = await gate.wait() } }; let add = Task { await a.add([base.appending(path: isFolder ? "Trip" : "Trip/x.txt")], to: d.id) }; try await wait { gate.count == 1 }
     await a.refresh(); await a.move([try get(a, name).id], to: ""); await a.moveToTrash(d); await a.deleteForever(d); #expect(top(a) == [name] && a.message == nil); if isLocked { a.lock() }; gate.release(); await add.value
-    if isLocked { #expect(showsNoName(a)); await a.unlock(pin: "123456") }; #expect(a.message?.hasPrefix("Added \(isFolder ? 2 : 1).") == true && pending == 0, "\(a.message ?? "")")
+    if isLocked { #expect(showsNoName(a)); await a.unlock() }; #expect(a.message?.hasPrefix("Added \(isFolder ? 2 : 1).") == true && pending == 0, "\(a.message ?? "")")
     await a.refresh(); #expect(paths(a) == (isFolder ? ["Trip", "Trip/x.txt"] : ["x.txt"]), "\(paths(a))"); #expect(try await content(a, try get(a, "x.txt")) == "Trip/x.txt")
   }
   /// Lets the listing arrive without a reply after Delete Forever has read the list and before the folder is gone.
@@ -270,7 +270,7 @@ extension T {
   }
   @Test(arguments: [false, true], [false, true]) func cancelDuringTheListingLeavesAWholeFile(isLocked: Bool, isLost: Bool) async throws {
     let a = await device(); a.store.retryDelay = .milliseconds(20); let gate = hold(listings: true); let (x, y) = (try bigFile(), try src("y.txt", "1")); let add = Task { await a.add([x, y], to: "") }; try await wait { gate.count == 1 }
-    if isLocked { a.lock() }; if isLost { db.loseReply = true }; a.imports.cancel(); letGo(gate); await add.value; if isLocked { #expect(showsNoName(a)); await a.unlock(pin: "123456") }
+    if isLocked { a.lock() }; if isLost { db.loseReply = true }; a.imports.cancel(); letGo(gate); await add.value; if isLocked { #expect(showsNoName(a)); await a.unlock() }
     #expect(top(a) == ["x.txt"] && pending == 0 && a.message == "Cancelled. Added 1 of 2.", "\(a.message ?? "")"); await a.refresh(); #expect(db.count("Pieces") == 10); #expect(try await content(a, try get(a, "x.txt")).count == 40)
   }
   /// The listing never gets a reply, although it did arrive. The next refresh decides.
@@ -298,7 +298,7 @@ extension T {
   /// The copies can take minutes, so the line shows from the start, through a lock and an unlock too.
   @Test func theLineShowsWhilePhotosAreCopied() async throws {
     let a = await device(); let gate = Gate(); let x = try onDisk("Picked/x.txt").appending(path: "Picked/x.txt"); let add = Task { await a.addPicked(2, to: "") { _ = await gate.wait(); return [x] } }
-    try await wait { gate.count == 1 }; #expect(a.imports.progress == "Preparing…"); a.lock(); #expect(a.imports.progress == "Preparing…" && showsNoName(a)); await a.unlock(pin: "123456"); #expect(a.imports.progress == "Preparing…")
+    try await wait { gate.count == 1 }; #expect(a.imports.progress == "Preparing…"); a.lock(); #expect(a.imports.progress == "Preparing…" && showsNoName(a)); await a.unlock(); #expect(a.imports.progress == "Preparing…")
     gate.release(); await add.value; #expect(top(a) == ["x.txt"] && a.imports.progress == nil && a.message?.contains("1 couldn’t be read from Photos.") == true, "\(a.message ?? "")")
   }
   /// The cancel ended the import before them, but not the copying.
@@ -335,13 +335,13 @@ extension T {
   @Test func failuresWaitForTheUnlock() async throws {
     let a = await device(); let gate = hold(pieces: true); let (x, gone) = (try src("x.txt", "1"), dir.appending(path: "gone.x.txt")); let add = Task { await a.add([x, gone], to: "") }; try await wait { gate.count == 1 }
     a.lock(); letGo(gate); await add.value; #expect(showsNoName(a) && a.message == "1 of 2 files weren’t added."); a.message = nil
-    db.failNext = .networkFailure; await a.unlock(pin: "123456"); #expect(a.message?.contains("Not added:\ngone.x.txt: ") == true && a.message?.contains("can’t be reached") == true, "a failed refresh doesn't replace it: \(a.message ?? "")")
+    db.failNext = .networkFailure; await a.unlock(); #expect(a.message?.contains("Not added:\ngone.x.txt: ") == true && a.message?.contains("can’t be reached") == true, "a failed refresh doesn't replace it: \(a.message ?? "")")
     await relockQuietly(a); #expect(a.message == nil, "read once is enough")
   }
   /// Nobody may be at the Mac when a long import ends, and the vault locks after 5 minutes.
   @Test func aSummaryThatNobodyClosedComesBack() async throws {
     let a = await device(); await a.add([dir.appending(path: "gone.x.txt")], to: ""); let summary = a.message; #expect(summary?.contains("gone.x.txt") == true)
-    a.lock(); #expect(showsNoName(a) && a.message == nil); await a.unlock(pin: "123456"); #expect(a.message == summary)
+    a.lock(); #expect(showsNoName(a) && a.message == nil); await a.unlock(); #expect(a.message == summary)
   }
   @Test func securityAccessLastsUntilTheFilesAreDone() async throws {
     Scoped.on = true; defer { Scoped.on = false; Scoped.open = [] }
@@ -350,7 +350,7 @@ extension T {
   }
   @Test func aLockForgetsNoTakenNameInAFolder() async throws {
     let a = await device(); await a.addFolder(named: "d", in: ""); let d = try get(a, "d").id; await a.add([try src("x.txt", "old")], to: d); let gate = hold(pieces: true); let new = try onDisk("x.txt").appending(path: "x.txt")
-    let add = Task { await a.add([new], to: d) }; try await wait { gate.count == 1 }; a.lock(); letGo(gate); await add.value; await a.unlock(pin: "123456"); #expect(paths(a) == ["d", "d/x 2.txt", "d/x.txt"])
+    let add = Task { await a.add([new], to: d) }; try await wait { gate.count == 1 }; a.lock(); letGo(gate); await add.value; await a.unlock(); #expect(paths(a) == ["d", "d/x 2.txt", "d/x.txt"])
   }
   @Test func aChangeToTheOriginalDuringAnUploadChangesNothing() async throws {
     let a = await device(); let x = try bigFile(); let old = try String(contentsOf: x, encoding: .utf8); let gate = hold(pieces: true); let add = Task { await a.add([x], to: "") }; try await wait { gate.count == 1 }
@@ -358,6 +358,6 @@ extension T {
   }
   @Test func twoEqualNamesWhileLocked() async throws {
     let a = await device(); let gate = hold(pieces: true); let (x, y) = (try src("x.txt", "1"), try onDisk("x.txt").appending(path: "x.txt")); let add = Task { await a.add([x, y], to: "") }; try await wait { gate.count == 1 }
-    a.lock(); letGo(gate); await add.value; await a.unlock(pin: "123456"); #expect(top(a) == ["x 2.txt", "x.txt"])
+    a.lock(); letGo(gate); await add.value; await a.unlock(); #expect(top(a) == ["x 2.txt", "x.txt"])
   }
 }

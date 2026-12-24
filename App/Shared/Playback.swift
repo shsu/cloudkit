@@ -170,20 +170,23 @@ struct PlayerHost<Controls: View>: View {
 struct LoadedBar: View {
     let item: Item
     let store: CloudStore
+    /// Only the line, without its text.
+    var isSlim = false
     @State private var loaded = 0.0
 
+    private var text: String { loaded >= 1 ? "Loaded to the end" : "Loaded to \(loaded.formatted(.percent.precision(.fractionLength(0))))" }
+
     var body: some View {
-        ProgressView(value: loaded) {
-            Text(loaded >= 1 ? "Loaded to the end" : "Loaded to \(loaded.formatted(.percent.precision(.fractionLength(0))))").font(.caption)
-                .monospacedDigit()
-        }
-        .padding([.horizontal, .top])
-        .task {
-            while !Task.isCancelled {
-                loaded = item.size > 0 ? Double(store.loadedEnd(of: item)) / Double(item.size) : 1
-                try? await Task.sleep(for: .milliseconds(500))
+        ProgressView(value: loaded) { if !isSlim { Text(text).font(.caption).monospacedDigit() } }
+            .accessibilityLabel(text)
+            .padding(.horizontal)
+            .padding(.top, isSlim ? 0 : nil)
+            .task {
+                while !Task.isCancelled {
+                    loaded = item.size > 0 ? Double(store.loadedEnd(of: item)) / Double(item.size) : 1
+                    try? await Task.sleep(for: .milliseconds(500))
+                }
             }
-        }
     }
 }
 

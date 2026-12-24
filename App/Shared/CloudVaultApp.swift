@@ -6,6 +6,8 @@ import SwiftUI
     private let model = Self.model
     #if os(iOS)
         @Environment(\.scenePhase) private var scenePhase
+        /// Asks once each time the app comes to the front. The question itself makes the app inactive for a moment, so a cancel must not ask again.
+        @State private var asksOnReturn = true
         /// A sleeping phone stops uploads and loading.
         private var staysAwake: Bool { model.activity != nil || (model.viewing != nil && model.isLoadingAhead) }
     #else
@@ -21,9 +23,16 @@ import SwiftUI
                     // Covers the app switcher picture. Locking follows once the app is in the background.
                     .overlay { if scenePhase != .active { Rectangle().fill(.background).ignoresSafeArea() } }
                     .onChange(of: staysAwake) { UIApplication.shared.isIdleTimerDisabled = staysAwake }
-                    .onChange(of: scenePhase) {
+                    .onChange(of: scenePhase, initial: true) {
                         if scenePhase == .inactive { (model.preview, model.details) = (nil, nil) }
-                        if scenePhase == .background { model.lock() }
+                        if scenePhase == .background {
+                            model.lock()
+                            asksOnReturn = true
+                        }
+                        if scenePhase == .active, asksOnReturn {
+                            asksOnReturn = false
+                            Task { await model.unlock() }
+                        }
                     }
                 #else
                     .background { VaultWindow(lock: lock) }

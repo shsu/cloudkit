@@ -113,16 +113,15 @@ private struct FolderView: View {
     @State private var naming: Naming?
     @State private var name = ""
     @State private var isSelecting = false
+    /// Never holds an ID that isn't in the grid.
     @State private var selection: Set<String> = []
-    /// The IDs in the grid. The selection never holds any others.
-    @State private var shown: Set<String> = []
 
     private var isAdding: Bool {
         if case .add = pick { true } else { false }
     }
 
     var body: some View {
-        FolderGrid(model: model, folder: id, listed: keepSelection, cell: cell)
+        FolderGrid(model: model, folder: id, minimum: 160, listed: keepSelection, cell: cell)
             .dragContainer(for: DraggedItem.self) { ids in ids.map { DraggedItem(id: $0) } }
             .dragContainerSelection(Array(selection))
             .dropDestination(for: URL.self) { urls, _ in
@@ -144,20 +143,8 @@ private struct FolderView: View {
                     }
                 }
                 Button("Lock", systemImage: "lock") { model.lock() }
-                Button(isSelecting ? "Done" : "Select") { if isSelecting { endSelection() } else { isSelecting = true } }
-                if isSelecting {
-                    Button("Select All") { selection = shown }
-                    Group {
-                        Menu("Move To") {
-                            ForEach(model.tree.moveTargets(for: selection), id: \.id) { target in
-                                Button(target.path) { onSelection { await model.move($0, to: target.id) } }
-                            }
-                        }
-                        Button("Export…") { export(Array(selection)) }
-                        Button("Delete", role: .destructive) { onSelection { await model.moveToTrash($0) } }
-                    }
-                    .disabled(selection.isEmpty || model.activity != nil)
-                }
+                // One label, so the other buttons stay where they are.
+                Toggle("Select", isOn: Binding(get: { isSelecting }, set: { if $0 { isSelecting = true } else { endSelection() } }))
             }
             .onChange(of: path) { endSelection() }
             .photosPicker(isPresented: $pickingPhotos, selection: $picked, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current)
@@ -183,14 +170,7 @@ private struct FolderView: View {
             }
     }
 
-    private func onSelection(_ act: @escaping (Set<String>) async -> Void) {
-        let ids = selection
-        endSelection()
-        Task { await act(ids) }
-    }
-
     private func keepSelection(of ids: Set<String>, isNewPlace: Bool) {
-        shown = ids
         if isNewPlace { endSelection() } else { selection.formIntersection(ids) }
     }
 

@@ -40,7 +40,7 @@ extension T {
   /// The Mac stays paused on screen while the owner watches on the phone. Its lock comes later, but its playback ended earlier.
   @Test func aPausedVideoDoesNotOverwriteWhatWasWatchedSince() async throws {
     let a = await device(); let v = try await video(a); let b = await other(); a.stopPlayback = { a.stopped(v, at: 200, duration: 600) }; a.playing(true); a.playing(false)
-    b.stopped(v, at: 300, duration: 600); try await wait { onServer(v) == 300 }; a.lock(); try await settle(); #expect(onServer(v) == 300); await a.unlock(pin: "123456"); #expect(a.position(of: v) == 300)
+    b.stopped(v, at: 300, duration: 600); try await wait { onServer(v) == 300 }; a.lock(); try await settle(); #expect(onServer(v) == 300); await a.unlock(); #expect(a.position(of: v) == 300)
   }
   @Test func aFinishedVideoStaysFinished() async throws {
     let a = await device(); let v = try await video(a); let b = await other(); try await stopOffline(b, v, at: 300); #expect(b.position(of: v) == 300)
@@ -94,14 +94,14 @@ extension T {
   }
   @Test func anUnlockDuringTheSaveChangesNothing() async throws {
     let a = await device(); let v = try await video(a); let b = await other(); b.stopped(v, at: 100, duration: 600); try await wait { onServer(v) == 100 }; let gate = Gate(); db.onSave = { _ in _ = await gate.wait() }
-    a.stopPlayback = { a.stopped(v, at: 200, duration: 600) }; a.lock(); try await wait { gate.count == 1 }; #expect(gate.count == 1); let unlock = Task { await a.unlock(pin: "123456") }; try await wait { !a.tree.items.isEmpty }; #expect(a.position(of: v) == 200)
+    a.stopPlayback = { a.stopped(v, at: 200, duration: 600) }; a.lock(); try await wait { gate.count == 1 }; #expect(gate.count == 1); let unlock = Task { await a.unlock() }; try await wait { !a.tree.items.isEmpty }; #expect(a.position(of: v) == 200)
     db.onSave = nil; gate.release(); await unlock.value; try await wait { onServer(v) == 200 }; #expect(onServer(v) == 200 && a.position(of: v) == 200 && a.message == nil)
   }
   /// What the first screen sees, through observation alone.
   @Test func continueWatchingFollowsPositionsAndEmptiesOnALock() async throws {
     let a = await device(); let v = try await video(a); let w = try await video(a, "w.mp4"); var changes = 0; func watch() { withObservationTracking { _ = a.continueWatching } onChange: { MainActor.assumeIsolated { changes += 1 } } }
     #expect(a.continueWatching.isEmpty); watch(); a.stopped(v, at: 200, duration: 600); #expect(changes == 1); a.stopped(w, at: 100, duration: 600); #expect(a.continueWatching.map(\.item.name) == ["w.mp4", "v.mp4"])
-    watch(); a.lock(); #expect(changes == 2 && a.continueWatching.isEmpty); await a.unlock(pin: "123456"); #expect(a.continueWatching.map(\.left) == [500, 400]); await a.moveToTrash(v); #expect(a.continueWatching.map(\.item.name) == ["w.mp4"])
+    watch(); a.lock(); #expect(changes == 2 && a.continueWatching.isEmpty); await a.unlock(); #expect(a.continueWatching.map(\.left) == [500, 400]); await a.moveToTrash(v); #expect(a.continueWatching.map(\.item.name) == ["w.mp4"])
   }
 
   // MARK: Deleted files
@@ -115,8 +115,8 @@ extension T {
   /// A list that is only half read must not make the other files look deleted.
   @Test func aLockWhileTheListLoadsDeletesNoPosition() async throws {
     let a = await device(); var all: [Item] = []; for n in 1...5 { all.append(try await video(a, "\(n).mp4")) }; for v in all { await a.stopped(v, at: 200, duration: 600).value }; #expect(db.count("Positions") == 5)
-    a.lock(); let gate = Gate(); db.onChanges = { if $0 == "Items" { _ = await gate.wait() } }; let unlock = Task { await a.unlock(pin: "123456") }; try await wait { gate.count == 1 }; gate.release(); try await wait { gate.count == 1 && a.store.tree.items.count == 2 }; #expect(a.store.tree.items.count == 2)
-    a.lock(); db.onChanges = nil; gate.release(); await unlock.value; try await settle(); #expect(db.count("Positions") == 5); await a.unlock(pin: "123456"); #expect(a.continueWatching.count == 5 && db.count("Positions") == 5)
+    a.lock(); let gate = Gate(); db.onChanges = { if $0 == "Items" { _ = await gate.wait() } }; let unlock = Task { await a.unlock() }; try await wait { gate.count == 1 }; gate.release(); try await wait { gate.count == 1 && a.store.tree.items.count == 2 }; #expect(a.store.tree.items.count == 2)
+    a.lock(); db.onChanges = nil; gate.release(); await unlock.value; try await settle(); #expect(db.count("Positions") == 5); await a.unlock(); #expect(a.continueWatching.count == 5 && db.count("Positions") == 5)
   }
   @Test func aSaveOnItsWayDoesNotOutliveItsFile() async throws {
     let a = await device(); let v = try await video(a); await a.moveToTrash(v); let gate = Gate(); db.onSave = { _ in _ = await gate.wait() }; a.stopped(v, at: 200, duration: 600); try await wait { gate.count == 1 }; #expect(gate.count == 1)
@@ -172,7 +172,7 @@ extension T {
   }
 
   @Test func aVaultWithoutTheZoneKeepsItsListAndGetsOne() async throws {
-    let a = await device(); let v = try await video(a); db.removeZone("Positions"); a.lock(); await a.unlock(pin: "123456"); #expect(top(a) == ["v.mp4"] && a.message == nil); a.stopped(v, at: 200, duration: 600); try await wait { onServer(v) == 200 }; #expect(onServer(v) == 200 && db.hasZone("Positions"))
+    let a = await device(); let v = try await video(a); db.removeZone("Positions"); a.lock(); await a.unlock(); #expect(top(a) == ["v.mp4"] && a.message == nil); a.stopped(v, at: 200, duration: 600); try await wait { onServer(v) == 200 }; #expect(onServer(v) == 200 && db.hasZone("Positions"))
     db.removeZone("Positions"); await a.refresh(); #expect(top(a) == ["v.mp4"] && a.message == nil && db.count("Pieces") == 1); a.stopped(v, at: 300, duration: 600); try await wait { onServer(v) == 300 }; #expect(onServer(v) == 300)
   }
   @Test(arguments: [CKError.Code.networkFailure, .zoneNotFound, .userDeletedZone, .changeTokenExpired, .quotaExceeded, .notAuthenticated]) func itsErrorsNeverReachTheListOrTheScreen(code: CKError.Code) async throws {
@@ -185,7 +185,7 @@ extension T {
     var expired = false; db.onChanges = { zone in try await MainActor.run { if zone == "Positions", !expired { expired = true; throw CKError(.changeTokenExpired) } } }; await b.refresh(); #expect(expired && b.position(of: v) == 300 && top(b) == ["v.mp4"] && b.message == nil)
   }
   @Test func theListNeverWaitsForPositions() async throws {
-    let a = await device(); let v = try await video(a); a.lock(); let gate = Gate(); db.onChanges = { if $0 == "Positions" { _ = await gate.wait() } }; let unlock = Task { await a.unlock(pin: "123456") }; try await wait { gate.count == 1 }
+    let a = await device(); let v = try await video(a); a.lock(); let gate = Gate(); db.onChanges = { if $0 == "Positions" { _ = await gate.wait() } }; let unlock = Task { await a.unlock() }; try await wait { gate.count == 1 }
     #expect(gate.count == 1 && top(a) == ["v.mp4"] && a.activity == nil); a.stopped(v, at: 200, duration: 600); try await wait { onServer(v) == 200 }; #expect(onServer(v) == 200, "a save doesn't wait either"); a.lock(); db.onChanges = nil; gate.release(); await unlock.value; #expect(a.phase == .locked && a.continueWatching.isEmpty)
   }
 

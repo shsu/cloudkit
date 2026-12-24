@@ -56,7 +56,9 @@ final class MacLock: NSObject, NSApplicationDelegate {
         while !Task.isCancelled {
             let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: anyInput)
             let sincePlayback = model.lastPlayed.map { Date.now.timeIntervalSince($0) }
-            if hasNoWindow || IdleLock.shouldLock(idle: idle, isPlaying: model.isPlaying, sincePlayback: sincePlayback) { lock() }
+            // A locked vault may be waiting for Touch ID, and a lock would end that question.
+            let isIdle = model.phase == .unlocked && IdleLock.shouldLock(idle: idle, isPlaying: model.isPlaying, sincePlayback: sincePlayback)
+            if hasNoWindow || isIdle { lock() }
             try? await Task.sleep(for: .seconds(10))
         }
     }

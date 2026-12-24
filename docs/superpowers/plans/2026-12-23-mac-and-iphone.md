@@ -129,7 +129,7 @@ Free space and the network state are passed in, so the tests can set them.
 1. Load a video on the iPhone, answer a message, and return. After Face ID, the video must still be loaded.
 2. Load a long video over Wi-Fi with the video paused. The screen must stay on.
 3. Use Clear Cache, and check that the space comes back.
-4. Close the Mac window and reopen it. The vault must ask for Touch ID or the PIN.
+4. Close the Mac window and reopen it. The vault must ask for Touch ID or the Mac password.
 5. Play a video on the Mac for more than 5 minutes without touching anything. It must keep playing.
 
 ## Task 7: Sort and search

@@ -104,6 +104,8 @@ enum VaultError: LocalizedError {
     @ObservationIgnored private var space: (read: ContinuousClock.Instant, free: Int64, cached: Int64)?
     var piecesKept: Int { cache.count }
     private var uploading: Set<String> = []
+    /// How long the pieces of a failed upload wait in iCloud for the same file, in seconds.
+    var keepsUnfinished: TimeInterval = 7 * 24 * 60 * 60
     /// The names in each folder, in lowercase, while an import runs. A lock empties `tree`, and the import must still avoid them.
     /// None is removed before the import ends, whatever a refresh or a rename does. At worst, a file gets a number that it didn't need.
     @ObservationIgnored private var remembered: [String: Set<String>]?
@@ -157,6 +159,9 @@ enum VaultError: LocalizedError {
         let mine = listing
         // Picked before the list is read. The list can miss an upload that was still running then.
         let abandoned = Self.pendingUploads.filter { !uploading.contains($0.key) }
+        // These can carry on and get listed while the cleanup runs, so it must not touch them, whatever their state is by then.
+        let uploads = Self.unfinishedUploads
+        let resumable = Set(abandoned.keys.filter { isUnfinished($0, uploads[$0]) })
         let positioned = positions.ids
         do {
             var more = true
@@ -175,7 +180,7 @@ enum VaultError: LocalizedError {
             }
             isComplete = true
             positions.removeDeleted(positioned, listed: tree)
-            if cleansUp { await remove(abandoned) }
+            if cleansUp { await remove(abandoned, except: resumable) }
         } catch let error as CKError where error.code == .zoneNotFound || error.code == .userDeletedZone {
             guard mine == listing else { return }
             startOver()
@@ -213,24 +218,53 @@ enum VaultError: LocalizedError {
     /// `file` must not change until this returns. `scratch` holds one batch of pieces at a time.
     /// Waits and carries on when the connection drops or iCloud is busy, and calls `waiting` each time.
     /// A cancel stops it before the next batch or during a wait, and leaves the pieces to the cleanup after a refresh.
+    /// After any other failure, adding the same file again carries on from the pieces that arrived.
     func addFile(
         _ file: URL, named name: String, in folder: String, thumbnail: Data?, info: MediaInfo?, scratch: URL, waiting: @escaping () -> Void = {},
         progress: (Double) -> Void
     )
         async throws(VaultError)
     {
-        let record = newRecord(named: name, in: folder)
-        let id = record.recordID.recordName
+        var id = UUID().uuidString
         uploading.insert(id)
         defer { uploading.remove(id) }
+        var arrived = 0
+        var checking: String?
         do {
             let size = Int64(try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0)
             let pieces = Pieces(fileSize: size, pieceSize: pieceSize)
+            var digests: [Data] = []
+            for old in unfinished(size: size) {
+                checking = old
+                let known = try await retrying(waiting: waiting) { try await self.digests(old, count: pieces.count) }
+                let same = try await Self.matching(known, in: file, pieces)
+                let listing = try await retrying(waiting: waiting) { () async throws -> CKRecord? in
+                    do { return try await database.record(for: CKRecord.ID(recordName: old, zoneID: zone.zoneID)) } catch let error as CKError
+                        where error.code == .unknownItem
+                    { return nil }
+                }
+                checking = nil
+                if listing != nil {
+                    // It did arrive, and can be in another folder or deleted by now. This file gets a listing of its own.
+                    (Self.pendingUploads[old], Self.unfinishedUploads[old]) = (nil, nil)
+                    continue
+                }
+                guard let same, isUnfinished(old, Self.unfinishedUploads[old]), !uploading.contains(old) else { continue }
+                uploading.remove(id)
+                uploading.insert(old)
+                (id, digests, arrived) = (old, same, same.count)
+                break
+            }
+            let isResumed = arrived > 0
             Self.pendingUploads[id] = pieces.count
+            // One batch isn't worth it.
+            if pieces.count > 4 { Self.unfinishedUploads[id] = Unfinished(size: size, pieceSize: pieceSize, date: .now) }
             let handle = try FileHandle(forReadingFrom: file)
             defer { try? handle.close() }
+            try handle.seek(toOffset: UInt64(min(Int64(arrived) * pieceSize, size)))
+            if isResumed { progress(Double(arrived) / Double(pieces.count)) }
             let ids = pieceIDs(id, count: pieces.count)
-            for start in stride(from: 0, to: pieces.count, by: 4) {
+            for start in stride(from: arrived, to: pieces.count, by: 4) {
                 try Task.checkCancellation()
                 try checkDeleted(id, in: folder)
                 let batch = start..<min(start + 4, pieces.count)
@@ -243,17 +277,79 @@ enum VaultError: LocalizedError {
                     try data.write(to: url)
                     let piece = CKRecord(recordType: "Piece", recordID: ids[index])
                     piece["file"] = CKAsset(fileURL: url)
+                    digests.append(Data(SHA256.hash(data: data)))
+                    piece.encryptedValues["digest"] = digests[index]
                     return piece
                 }
                 _ = try await upload(saving, waiting: waiting)
-                progress(Double(batch.upperBound) / Double(pieces.count))
+                arrived = batch.upperBound
+                progress(Double(arrived) / Double(pieces.count))
             }
+            if isResumed {
+                // A request from the first try can have arrived late, with pieces from before the file changed.
+                let known = try await retrying(waiting: waiting) { [id] in try await self.digests(id, count: pieces.count) }
+                guard known == digests else {
+                    Self.unfinishedUploads[id] = nil
+                    throw VaultError.cloud("It changed since the first try. Add it again.")
+                }
+            }
+            let record = newRecord(id, named: name, in: folder)
             record["size"] = size
             record["pieceSize"] = pieceSize
             if let thumbnail { record.encryptedValues["thumbnail"] = thumbnail }
             if let info { record.encryptedValues["info"] = try JSONEncoder().encode(info) }
             try await list(record, named: name, in: folder, waiting: waiting)
-        } catch { throw VaultError(error) }
+        } catch {
+            if Task.isCancelled, let checking { Self.unfinishedUploads[checking] = nil }
+            if Task.isCancelled || arrived == 0 || deleted.contains(id) || deleted.contains(folder) { Self.unfinishedUploads[id] = nil }
+            Self.unfinishedUploads[id]?.date = .now
+            let error = VaultError(error)
+            guard arrived > 0, Self.unfinishedUploads[id] != nil else { throw error }
+            throw .cloud("\(error.localizedDescription) Add it again within 7 days to carry on from where it stopped.")
+        }
+    }
+
+    /// The failed uploads of files with this size, latest first.
+    private func unfinished(size: Int64) -> [String] {
+        Self.unfinishedUploads.filter {
+            isUnfinished($0.key, $0.value) && !uploading.contains($0.key) && $0.value.size == size && $0.value.pieceSize == pieceSize
+        }
+        .sorted { $0.value.date > $1.value.date }.map(\.key)
+    }
+
+    private func isUnfinished(_ id: String, _ upload: Unfinished?) -> Bool {
+        guard let upload else { return false }
+        return Date.now.timeIntervalSince(upload.date) < keepsUnfinished && !deleted.contains(id)
+    }
+
+    /// The checksums of the pieces in iCloud, with nil for a missing one.
+    private func digests(_ id: String, count: Int) async throws -> [Data?] {
+        let ids = pieceIDs(id, count: count)
+        var found: [Data?] = []
+        for start in stride(from: 0, to: count, by: 200) {
+            let batch = ids[start..<min(start + 200, count)]
+            let results = try await database.records(for: Array(batch), desiredKeys: ["digest"])
+            for id in batch {
+                do { found.append(try results[id]?.get().encryptedValues["digest"] as? Data) } catch let error as CKError where error.code == .unknownItem {
+                    found.append(nil)
+                }
+            }
+        }
+        return found
+    }
+
+    /// The checksums of the first pieces, if exactly those are in iCloud and every one matches the file. Nil otherwise.
+    @concurrent private nonisolated static func matching(_ known: [Data?], in file: URL, _ pieces: Pieces) async throws -> [Data]? {
+        let first = known.prefix { $0 != nil }.compactMap(\.self)
+        guard !first.isEmpty, known.dropFirst(first.count).allSatisfy({ $0 == nil }) else { return nil }
+        let handle = try FileHandle(forReadingFrom: file)
+        defer { try? handle.close() }
+        for (index, digest) in first.enumerated() {
+            try Task.checkCancellation()
+            await Task.yield()  // Apple's systems free what was read only when the task pauses
+            guard let data = try handle.read(upToCount: pieces.length(index)), Data(SHA256.hash(data: data)) == digest else { return nil }
+        }
+        return first
     }
 
     /// Saves the listing of an imported file or folder under a free name. It has its own task, because a cancel must not stop it halfway:
@@ -282,7 +378,7 @@ enum VaultError: LocalizedError {
                         throw error
                     }
                 }
-                Self.pendingUploads[id] = nil
+                (Self.pendingUploads[id], Self.unfinishedUploads[id]) = (nil, nil)
                 // Only the confirmation got lost. If this fails too, the next refresh lists the file.
                 if saved == nil { saved = try? await database.record(for: record.recordID) }
                 // The upload may have begun before a lock and an unlock. A refresh since then can already hold a newer version.
@@ -388,14 +484,28 @@ enum VaultError: LocalizedError {
         set { UserDefaults.standard.set(newValue, forKey: "pendingUploads") }
     }
 
+    /// What it takes to find an upload again when its file is added once more. No name, and nothing about the content.
+    private struct Unfinished: Codable {
+        let size: Int64
+        let pieceSize: Int64
+        var date: Date
+    }
+
+    private static var unfinishedUploads: [String: Unfinished] {
+        get { UserDefaults.standard.data(forKey: "unfinishedUploads").flatMap { try? JSONDecoder().decode([String: Unfinished].self, from: $0) } ?? [:] }
+        set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: "unfinishedUploads") }
+    }
+
     /// Runs after a full refresh. A listed file did arrive, even if its confirmation got lost, so its pieces stay.
-    private func remove(_ abandoned: [String: Int]) async {
+    private func remove(_ abandoned: [String: Int], except resumable: Set<String>) async {
         let listed = tree  // a lock empties `tree` while this waits, which would make every file look abandoned
         for (id, count) in abandoned {
             if listed.items[id] == nil {
+                guard !resumable.contains(id) else { continue }
+                Self.unfinishedUploads[id] = nil
                 do { try await delete(pieceIDs(id, count: count)) } catch { continue }  // tried again at the next refresh
             }
-            Self.pendingUploads[id] = nil
+            (Self.pendingUploads[id], Self.unfinishedUploads[id]) = (nil, nil)
         }
     }
 
@@ -702,8 +812,8 @@ enum VaultError: LocalizedError {
 
     // MARK: Records
 
-    private func newRecord(named name: String, in folder: String) -> CKRecord {
-        let record = CKRecord(recordType: "Item", recordID: CKRecord.ID(recordName: UUID().uuidString, zoneID: zone.zoneID))
+    private func newRecord(_ id: String = UUID().uuidString, named name: String, in folder: String) -> CKRecord {
+        let record = CKRecord(recordType: "Item", recordID: CKRecord.ID(recordName: id, zoneID: zone.zoneID))
         record.encryptedValues["name"] = name
         record["parent"] = folder
         record["isFolder"] = Int64(0)

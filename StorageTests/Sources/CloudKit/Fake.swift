@@ -30,6 +30,11 @@ public final class CKDatabase: @unchecked Sendable {
   public var broken: [String: CKError.Code] = [:]; public var onChanges: (@Sendable (String) async throws -> Void)?
   func check(_ zone: CKRecordZone.ID?) throws { if offline { throw CKError(.networkUnavailable) }; if let zone, let code = q.withLock({ broken[zone.n] }) { throw CKError(code) } }
   public func value(_ zone: String, _ name: String, _ key: String) -> Any? { q.withLock { rec.values.first { $0.0.recordID.zoneID.n == zone && $0.0.recordID.recordName == name }?.0.v["e." + key] } }
+  /// The names of all records that arrived in a save request.
+  public var sent: [String] = []
+  public func removePiece(ending end: String) { q.withLock { rec = rec.filter { !($0.key.zoneID.n == "Pieces" && $0.key.recordName.hasSuffix(end)) } } }
+  /// Puts another content under a name that is about to be saved, as an older request would.
+  public func putPiece(like name: String, _ text: String) { q.withLock { guard let old = rec.values.first(where: { $0.0.recordID.zoneID.n == "Pieces" })?.0 else { return }; let new = CKRecord(recordType: "Piece", recordID: CKRecord.ID(recordName: name, zoneID: old.recordID.zoneID)); let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString); try? Data(text.utf8).write(to: url); new["file"] = CKAsset(fileURL: url); new.encryptedValues["digest"] = Data(text.utf8); new.tag = 1; rec[new.recordID] = (new, clock) } }
   public func hasZone(_ name: String) -> Bool { q.withLock { zones.contains { $0.n == name } } }
   public func removeZone(_ name: String) { q.withLock { zones = zones.filter { $0.n != name }; rec = rec.filter { $0.key.zoneID.n != name }; gone.removeAll { $0.0.zoneID.n == name } } }
   public func save(_ z: CKRecordZone) async throws -> CKRecordZone { try check(z.zoneID); q.withLock { _ = zones.insert(z.zoneID) }; return z }
@@ -42,7 +47,7 @@ public final class CKDatabase: @unchecked Sendable {
   /// Runs after a page of the list is read and before it arrives, so that a test can change something in between.
   public var onPage: (@Sendable () async -> Void)?
   public func modifyRecords(saving: [CKRecord], deleting: [CKRecord.ID], savePolicy: CKModifyRecordsOperation.RecordSavePolicy, atomically: Bool) async throws -> (saveResults: [CKRecord.ID: Result<CKRecord, any Error>], deleteResults: [CKRecord.ID: Result<Void, any Error>]) {
-    q.withLock { if !saving.isEmpty { saveTimes.append(.now) } }; try await enter(); if let r = saving.first, let h = onSave { await h(r.recordID.recordName) }; try check(saving.first?.recordID.zoneID ?? deleting.first?.zoneID); if !saving.isEmpty, !failSaves.isEmpty { throw failSaves.removeFirst() }; if !deleting.isEmpty, let h = onDelete { onDelete = nil; await h() }; let out = try q.withLock { () -> (saveResults: [CKRecord.ID: Result<CKRecord, any Error>], deleteResults: [CKRecord.ID: Result<Void, any Error>]) in var s: [CKRecord.ID: Result<CKRecord, any Error>] = [:]; var d: [CKRecord.ID: Result<Void, any Error>] = [:]
+    q.withLock { if !saving.isEmpty { saveTimes.append(.now); sent += saving.map(\.recordID.recordName) } }; try await enter(); if let r = saving.first, let h = onSave { await h(r.recordID.recordName) }; try check(saving.first?.recordID.zoneID ?? deleting.first?.zoneID); if !saving.isEmpty, !failSaves.isEmpty { throw failSaves.removeFirst() }; if !deleting.isEmpty, let h = onDelete { onDelete = nil; await h() }; let out = try q.withLock { () -> (saveResults: [CKRecord.ID: Result<CKRecord, any Error>], deleteResults: [CKRecord.ID: Result<Void, any Error>]) in var s: [CKRecord.ID: Result<CKRecord, any Error>] = [:]; var d: [CKRecord.ID: Result<Void, any Error>] = [:]
       for r in saving { guard zones.contains(r.recordID.zoneID) else { throw CKError(.zoneNotFound) }; if let f = failSaving, r.recordID.recordName.hasSuffix(f) { failSaving = nil; throw CKError(.networkFailure) }; let old = rec[r.recordID]?.0
         if old == nil, r.tag != 0 { s[r.recordID] = .failure(CKError(.unknownItem)); continue }
         if let old, old.tag != r.tag { s[r.recordID] = .failure(CKError(.serverRecordChanged)); continue }

@@ -43,11 +43,11 @@ extension MediaInfo {
 enum Thumbnail {
     @concurrent nonisolated static func make(_ file: URL) async -> Data? {
         guard let type = UTType(filenameExtension: file.pathExtension) else { return nil }
-        if type.conforms(to: .image) { return image(CGImageSourceCreateWithURL(file as CFURL, nil), size: 400).flatMap(jpeg) }
+        if type.conforms(to: .image) { return image(CGImageSourceCreateWithURL(file as CFURL, nil), size: 640).flatMap(jpeg) }
         guard type.conforms(to: .audiovisualContent), !type.conforms(to: .audio) else { return nil }
         let generator = AVAssetImageGenerator(asset: AVURLAsset(url: file))
         generator.appliesPreferredTrackTransform = true
-        generator.maximumSize = CGSize(width: 400, height: 400)
+        generator.maximumSize = CGSize(width: 640, height: 640)
         return (try? await generator.image(at: CMTime(seconds: 1, preferredTimescale: 600))).flatMap { jpeg($0.image) }
     }
 

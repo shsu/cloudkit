@@ -6,8 +6,7 @@ struct RootView: View {
     var body: some View {
         Group {
             switch model.phase {
-            case .setup: PinView(model: model, isNew: true)
-            case .locked: PinView(model: model, isNew: false)
+            case .locked: LockView(model: model)
             case .unlocked:
                 BrowserView(model: model)
                     .overlay { if let item = model.viewing { MediaView(model: model, item: item).id(item.id) } }
@@ -21,46 +20,18 @@ struct RootView: View {
     }
 }
 
-struct PinView: View {
+struct LockView: View {
     let model: VaultModel
-    let isNew: Bool
-    @State private var pin = ""
-    @State private var again = ""
 
     var body: some View {
         VStack(spacing: 16) {
             Image(systemName: "lock.fill").font(.largeTitle).accessibilityHidden(true)
-            Text(isNew ? "Choose a 6-digit PIN" : "Enter your PIN").font(.title2)
-            field("PIN", $pin)
-            if isNew { field("PIN again", $again) }
-            Button(isNew ? "Set PIN" : "Unlock", action: submit)
+            Text("Vault is locked").font(.title2)
+            Button("Unlock") { Task { await model.unlock() } }
                 .buttonStyle(.borderedProminent)
-                .disabled(pin.count != 6 || (isNew && pin != again))
-            if !isNew {
-                Button("Use Face ID or Touch ID") { Task { await model.unlockWithBiometrics() } }
-                Button("Forgot PIN?") { model.forgotPIN() }.font(.footnote)
-            }
+                .keyboardShortcut(.defaultAction)
         }
-        .padding()
-        .frame(maxWidth: 320, maxHeight: .infinity)
-        .id(isNew)
-    }
-
-    private func field(_ title: String, _ text: Binding<String>) -> some View {
-        SecureField(title, text: text)
-            .textFieldStyle(.roundedBorder)
-            .multilineTextAlignment(.center)
-            .onSubmit(submit)
-            #if os(iOS)
-                .keyboardType(.numberPad)
-            #endif
-    }
-
-    private func submit() {
-        let entered = pin
-        guard entered.count == 6, !isNew || entered == again else { return }
-        (pin, again) = ("", "")
-        Task { if isNew { await model.setPIN(entered) } else { await model.unlock(pin: entered) } }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
@@ -94,6 +65,8 @@ struct DetailsView: View {
 struct FolderGrid<Cell: View>: View {
     let model: VaultModel
     let folder: String
+    /// The smallest width of a thumbnail.
+    var minimum: CGFloat = 104
     /// Shown in an empty folder.
     var hint: Text?
     /// Gets the IDs in the grid, and whether a search just began or ended.
@@ -110,7 +83,7 @@ struct FolderGrid<Cell: View>: View {
         let listing = Listing(
             items: model.tree.items, text: text.trimmingCharacters(in: .whitespacesAndNewlines), key: key, descending: descending)
         ScrollView {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 12)], spacing: 16) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: minimum), spacing: 12)], spacing: 16) {
                 ForEach(found ?? [], id: \.item.id) { cell($0.item, $0.path) }
             }
             .padding()
