@@ -131,7 +131,7 @@ import Observation
                 } catch let error as CKError where error.code == .serverRecordChanged {
                     refused.append(recordID(id))
                 } catch let error as CKError where error.code == .unknownItem {
-                    deletedOnServer(id, in: &entries)
+                    missingOnServer(id, in: &entries)
                 } catch let error as CKError where error.code == .batchRequestFailed {  // only because of another one, so the next round sends it
                 } catch { problem = error }
             }
@@ -141,7 +141,7 @@ import Observation
             update { entries in
                 for (recordID, result) in current {
                     do { take(try result.get(), into: &entries) } catch let error as CKError where error.code == .unknownItem {
-                        deletedOnServer(recordID.recordName, in: &entries)
+                        missingOnServer(recordID.recordName, in: &entries)
                     } catch { problem = error }
                 }
             }
@@ -180,9 +180,20 @@ import Observation
             let saved = record.encryptedValues["saved"] as? Date
         else { return }
         if let known = entries[id] {
-            guard let old = known.position, old.saved <= saved else { return }
+            guard let old = known.position else {
+                entries[id] = Entry()  // the file is deleted, but another device saved its position again
+                return
+            }
+            guard old.saved <= saved else { return }
         }
         entries[id] = Entry(position: Position(seconds: seconds, duration: duration, saved: saved), isSent: true)
+    }
+
+    /// The file can still exist, because the zone may be new. So the position is sent again as a new record.
+    /// If the file is gone, `removeDeleted` deletes that one too.
+    private func missingOnServer(_ id: String, in entries: inout [String: Entry]) {
+        records[id] = nil
+        if entries[id]?.position == nil { entries[id]?.isSent = true }
     }
 
     /// Only deleting a file forever deletes its position.

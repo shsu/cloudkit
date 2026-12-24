@@ -125,8 +125,14 @@ extension T {
   /// The other device hasn't refreshed yet, so it still lists the file and may still play it.
   @Test(arguments: [true, false]) func aDeviceThatStillListsTheFileDoesNotBringItsPositionBack(knowsTheRecord: Bool) async throws {
     let a = await device(); let v = try await video(a); let b = await other(); if knowsTheRecord { b.stopped(v, at: 100, duration: 600); try await wait { onServer(v) == 100 } }; #expect(db.count("Positions") == (knowsTheRecord ? 1 : 0))
-    await a.moveToTrash(v); await a.deleteForever(v); try await wait { db.count("Positions") == 0 }; for seconds in [200.0, 300] { b.stopped(v, at: seconds, duration: 600); try await settle(); if knowsTheRecord { #expect(db.count("Positions") == 0 && b.position(of: v) == nil) } }
+    await a.moveToTrash(v); await a.deleteForever(v); try await wait { db.count("Positions") == 0 }; for seconds in [200.0, 300] { b.stopped(v, at: seconds, duration: 600); try await settle() }
     await b.refresh(); try await wait { db.count("Positions") == 0 }; #expect(db.count("Positions") == 0 && b.position(of: v) == nil && b.message == nil)
+    await b.stopped(v, at: 400, duration: 600).value; for m in [a, b, a, b] { await m.refresh(); #expect(db.count("Positions") == 0 && m.position(of: v) == nil) }
+  }
+  /// The device that still listed the file stays off, so another one has to clean up.
+  @Test func aPositionThatCameBackIsDeletedByAnyDevice() async throws {
+    let a = await device(); let v = try await video(a); let b = await other(); await b.stopped(v, at: 100, duration: 600).value; await a.moveToTrash(v); await a.deleteForever(v); #expect(db.count("Positions") == 0)
+    await b.stopped(v, at: 200, duration: 600).value; #expect(db.count("Positions") == 1); await a.refresh(); await a.refresh(); #expect(db.count("Positions") == 0 && a.position(of: v) == nil)
   }
   @Test func aDeletionThatFailsIsSentLaterAndNeverStopsTheFiles() async throws {
     let a = await device(); let v = try await video(a); a.stopped(v, at: 200, duration: 600); try await wait { onServer(v) == 200 }; await a.moveToTrash(v); db.broken["Positions"] = .networkFailure
@@ -157,6 +163,13 @@ extension T {
   }
 
   // MARK: Its own zone and errors
+
+  /// iCloud recreated the zone, or another device did, while this one still has the old record.
+  @Test(arguments: [false, true]) func aNewZoneKeepsThePositionOfALiveFile(conflictsThrow: Bool) async throws {
+    let a = await device(); let v = try await video(a); let w = try await video(a, "w.mp4"); let b = await other(); a.stopped(v, at: 100, duration: 600); try await wait { onServer(v) == 100 }
+    db.removeZone("Positions"); await b.stopped(w, at: 50, duration: 600).value; #expect(onServer(w) == 50 && onServer(v) == nil); db.conflictsThrow = conflictsThrow
+    await a.stopped(v, at: 300, duration: 600).value; #expect(a.position(of: v) == 300 && onServer(v) == 300); await b.refresh(); #expect(b.position(of: v) == 300)
+  }
 
   @Test func aVaultWithoutTheZoneKeepsItsListAndGetsOne() async throws {
     let a = await device(); let v = try await video(a); db.removeZone("Positions"); a.lock(); await a.unlock(pin: "123456"); #expect(top(a) == ["v.mp4"] && a.message == nil); a.stopped(v, at: 200, duration: 600); try await wait { onServer(v) == 200 }; #expect(onServer(v) == 200 && db.hasZone("Positions"))
