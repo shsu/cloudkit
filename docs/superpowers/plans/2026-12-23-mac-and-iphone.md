@@ -36,6 +36,7 @@ Status: draft for review. This plan builds the [approved design](../specs/2026-1
 3. Add the script that generates the Xcode project. Replace its absolute paths with paths relative to the repo.
 4. Give `Config.xcconfig` an optional include of `Local.xcconfig`, and ignore that file in Git. The owner's team ID and app ID then stay out of the public repo.
 5. Where a storage test waits for a fixed time, wait for a condition instead if the test allows it. Slow GitHub machines would otherwise cause false failures.
+6. Format the code once with `.swift-format`, in its own commit. Fix the three forced unwraps that the linter reports, in `Media.swift` and `Tree.swift`.
 
 **Done when:** the 26 core tests and the 30 storage tests pass from a fresh clone.
 
@@ -43,10 +44,10 @@ Status: draft for review. This plan builds the [approved design](../specs/2026-1
 
 **Files:** `.github/workflows/check.yml`
 
-1. Add a Linux job in the `swift:6.4.1` container that runs both test packages in parallel.
-2. Add a job on the `xcode-27` runner that builds the Mac app and the iPhone Simulator app without signing.
+1. Add a Linux job in the `swift:6.4.1` container that runs `swift format lint --strict` and both test packages.
+2. Add a job on the `xcode-27` runner that builds the Mac app and the iPhone Simulator app without signing, with warnings treated as errors. Both apps target version 27, so a deprecated API fails the build.
 3. Fix every build error and every concurrency warning. The screens and the player have only had a syntax check, so expect some.
-4. Plant one failing test and one build error on a throwaway commit. Check that each job turns red, and then remove them.
+4. Plant one lint error, one failing test, and one build error on throwaway commits. Check that each one turns its job red, and then remove them.
 
 The workflow gets read-only permissions and no secrets.
 
