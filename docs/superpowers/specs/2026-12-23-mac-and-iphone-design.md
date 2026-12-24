@@ -90,6 +90,7 @@ Everything the Mac app does today stays. It gains the following.
 - **Drag items onto a folder** in the grid to move them. Dragging a selected item moves the whole selection. An item can't be dropped into itself or its own subfolder. Dragging out to Finder isn't supported, because it would leave an unlocked copy.
 - **Watch without being locked out.** The 5-minute idle lock doesn't run while a video or recording is playing. When playback pauses or ends, a fresh 5 minutes starts. Sleep, screen lock, and Command-L still lock at once. Hover previews don't count as playing.
 - **Sidebar:** Vault, Favorites, Recently Deleted, and the folders. Dropping an item on Vault takes it out of its folder.
+- **Subtitles for recordings,** on both devices, in Chinese (Mainland or Taiwan) or English (US). The device makes them while a recording is open, and nothing saves them.
 - **Two levels of folders.** New folders, moves, and imports keep to it. Files from deeper folders of an import go into the second level.
 - **Menu bar:** every action of the toolbar and the player. The commands are disabled while they make no sense.
 - **Player:** the player of AVKit without its Now Playing link, so that no title reaches Control Center.

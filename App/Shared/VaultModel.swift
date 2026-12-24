@@ -117,6 +117,15 @@ import Observation
         }
     }
 
+    /// Lends a readable copy of the file, and deletes it afterwards. A lock deletes it at once, and then `use` may fail or never run.
+    func withCopy(of item: Item, _ use: (URL) async throws -> Void) async throws {
+        guard phase == .unlocked, let copy = try openFiles?.slot(named: item.name) else { return }
+        let mine = session
+        defer { try? FileManager.default.removeItem(at: copy.deletingLastPathComponent()) }
+        try await store.download(item, to: copy)
+        if mine == session, !Task.isCancelled { try await use(copy) }
+    }
+
     /// Rows ask one by one as they appear. Waiting a moment turns a screenful into one request.
     func wantThumbnail(_ item: Item) async {
         guard phase == .unlocked, item.media != nil, thumbnails[item.id] == nil, wantedThumbnails.insert(item.id).inserted, wantedThumbnails.count == 1 else {

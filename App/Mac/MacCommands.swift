@@ -72,6 +72,7 @@ struct MacCommands: Commands {
                 Picker("Speed", selection: Binding(get: { player?.speed ?? 1 }, set: { player?.setSpeed($0) })) {
                     ForEach(PlayerState.speeds, id: \.self) { Text("\($0.formatted())×") }
                 }
+                SubtitlePicker().disabled(model.viewing?.media != .audio)
             }
             .disabled(player == nil)
         }

@@ -86,6 +86,14 @@ Do the checks in this order. If streaming fails, stop there, because the player 
 1. Choose the heart while a video plays on the iPhone. Close the video. It must be in the **Favorites** row, and its thumbnail must show a heart.
 2. Refresh the Mac app. Choose **Favorites** in the sidebar. The same video must be there. Right-click it and choose **Remove from Favorites**. Refresh the iPhone app. It must be gone from the row.
 
+### Subtitles
+
+Do this on the Mac and on the iPhone.
+
+1. Open a recording of Chinese speech and choose its language. Subtitles must appear and match the speech. Skip forward and back. They must follow.
+2. Choose another language, and then **Off**. The old subtitles must go.
+3. Lock the vault while subtitles are being made. No text may stay visible. On the Mac, the folder `Vault` from the first check under Locking must hold no readable copy.
+
 ### Player on the iPhone
 
 1. Check that you can't add, rename, move, delete, or export anything.
@@ -139,6 +147,12 @@ The cache holds up to 10 GB, and up to 9 GB of it lies ahead. On cellular data, 
 The cache is encrypted, and it stays when the vault locks. Quitting the app makes it unreadable, and the next launch deletes it. iOS can also quit the app in the background, so don't count on the cache for a flight. To change the size, edit the default values of `kept` and `ahead` in `App/Shared/CloudStore.swift`. Each unit is one 4 MB piece.
 
 The app plays the formats that Apple's player supports, such as MP4, MOV, MP3, and M4A. It can't play MKV or WebM video. Export those files on the Mac to open them in another app.
+
+## Subtitles for recordings
+
+Open a recording, and then choose a language from the captions button next to the heart: Chinese (Mainland), Chinese (Taiwan), or English (US). The device turns the speech into text while you listen. Nothing is saved, and no sound leaves the device. Closing the recording discards the subtitles.
+
+The device may download the language from Apple once. It loads the whole recording first, so the first subtitles take a moment. Videos have no subtitles.
 
 ## Keep your files safe
 

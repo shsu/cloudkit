@@ -21,7 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Lint
-        run: swift format lint --strict -r App Core SubtitleTrial
+        run: swift format lint --strict -r App Core
       - name: iPhone screens change nothing
         if: ${{ !cancelled() }}
         run: scripts/check_iphone.sh
@@ -31,9 +31,6 @@ jobs:
       - name: Storage tests
         if: ${{ !cancelled() }}
         run: swift test --package-path StorageTests
-      - name: Subtitle tests
-        if: ${{ !cancelled() }}
-        run: swift test --package-path SubtitleTrial
 
   build:
     strategy:
@@ -51,9 +48,6 @@ jobs:
         run: >
           xcodebuild build -project CloudVault.xcodeproj -scheme CloudVault
           -destination 'generic/platform=${{ matrix.platform }}' CODE_SIGNING_ALLOWED=NO 2>&1 | tee build.log
-      - name: Build the subtitle trial
-        if: ${{ matrix.platform == 'macOS' && !cancelled() }}
-        run: swift build --package-path SubtitleTrial 2>&1 | tee -a build.log
       - name: List the errors
         if: failure()
         run: |

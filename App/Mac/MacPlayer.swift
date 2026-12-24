@@ -7,7 +7,7 @@ struct PlayerView: View {
     let item: Item
 
     var body: some View {
-        PlayerHost(model: model, item: item) { PlayerControls(item: item, player: $0, store: model.store) }
+        PlayerHost(model: model, item: item) { PlayerControls(model: model, item: item, player: $0) }
     }
 }
 
@@ -44,13 +44,13 @@ struct PlayerView: View {
 }
 
 private struct PlayerControls: View {
+    let model: VaultModel
     let item: Item
-    let store: CloudStore
     @State private var state: PlayerState
     @State private var problem: String?
 
-    init(item: Item, player: AVPlayer, store: CloudStore) {
-        (self.item, self.store) = (item, store)
+    init(model: VaultModel, item: Item, player: AVPlayer) {
+        (self.model, self.item) = (model, item)
         _state = State(initialValue: PlayerState(player))
     }
 
@@ -58,16 +58,10 @@ private struct PlayerControls: View {
         VStack(spacing: 0) {
             SystemPlayer(player: state.player)
                 .overlay {
-                    if item.media == .audio {
-                        VStack(spacing: 12) {
-                            Image(systemName: "waveform").font(.system(size: 80)).accessibilityHidden(true)
-                            Text(item.name)
-                        }
-                        .allowsHitTesting(false)
-                    }
+                    if item.media == .audio { RecordingView(model: model, item: item, player: state.player).allowsHitTesting(false) }
                 }
                 .overlay { if let problem { ContentUnavailableView("Can’t Play This File", systemImage: "play.slash", description: Text(problem)) } }
-            LoadedBar(item: item, store: store)
+            LoadedBar(item: item, store: model.store)
             HStack(spacing: 24) {
                 Button("Back 30 seconds", systemImage: "gobackward.30") { state.skip(-30) }.keyboardShortcut(.leftArrow, modifiers: [])
                 Button(state.isPlaying ? "Pause" : "Play", systemImage: state.isPlaying ? "pause.fill" : "play.fill") { state.playOrPause() }

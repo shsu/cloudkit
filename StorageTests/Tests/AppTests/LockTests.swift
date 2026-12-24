@@ -61,4 +61,14 @@ extension T {
     gate.release(first); await one.value; #expect(a.phase == .locked, "old answer opened it")
     gate.release(true); await two.value; #expect(a.phase == .unlocked, "the new answer was dropped")
   }
+
+  /// Subtitles need a file to listen to. No copy may outlive its use or a lock.
+  @Test func aLentCopyGoesAwayAgain() async throws {
+    let a = await device(); await a.add([try src("x.m4a", "sound")], to: ""); let x = try get(a, "x.m4a"); var lent: URL?; var sound: Data?
+    try await a.withCopy(of: x) { lent = $0; sound = try Data(contentsOf: $0) }; #expect(sound == Data("sound".utf8))
+    let first = try #require(lent); #expect(!FileManager.default.fileExists(atPath: first.deletingLastPathComponent().path))
+    await #expect(throws: CancellationError.self) { try await a.withCopy(of: x) { lent = $0; throw CancellationError() } }; let second = try #require(lent); #expect(second != first && !FileManager.default.fileExists(atPath: second.path))
+    try await a.withCopy(of: x) { a.lock(); #expect(!FileManager.default.fileExists(atPath: $0.path)) }
+    lent = nil; try await a.withCopy(of: x) { lent = $0 }; #expect(lent == nil, "a locked vault lends nothing")
+  }
 }

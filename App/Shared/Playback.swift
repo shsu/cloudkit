@@ -29,6 +29,7 @@ struct MediaView: View {
             }
             if showsClose {
                 HStack {
+                    if item.media == .audio { SubtitleMenu() }
                     if item.media != .photo { FavoriteButton(model: model, item: item) }
                     Button("Close", systemImage: "xmark") { model.viewing = nil }.keyboardShortcut(.cancelAction)
                 }

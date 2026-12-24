@@ -90,10 +90,7 @@ private struct PlayerControls: View {
         if let problem {
             ContentUnavailableView("Can’t Play This File", systemImage: "play.slash", description: Text(problem))
         } else if isAudio {
-            VStack(spacing: 12) {
-                Image(systemName: "waveform").font(.system(size: 80)).accessibilityHidden(true)
-                Text(item.name)
-            }
+            RecordingView(model: model, item: item, player: player)
         }
         if isWaiting { ProgressView().controlSize(.large) }
     }
@@ -115,6 +112,7 @@ private struct PlayerControls: View {
             HStack {
                 if !isAudio { Text(item.name).lineLimit(1).truncationMode(.middle) }
                 Spacer()
+                if isAudio { SubtitleMenu() }
                 FavoriteButton(model: model, item: item)
                 Button("Close", systemImage: "xmark") { model.viewing = nil }.keyboardShortcut(.cancelAction)
             }

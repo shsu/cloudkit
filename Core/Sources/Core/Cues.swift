@@ -1,23 +1,23 @@
 import Foundation
 
 /// A piece of recognized speech, usually one word. The text keeps the space that separates it from its neighbor.
-public struct Word: Sendable {
-    public var text: String
-    public var start: Double
-    public var end: Double
+nonisolated struct Word: Sendable {
+    var text: String
+    var start: Double
+    var end: Double
 
-    public init(_ text: String, start: Double, end: Double) { (self.text, self.start, self.end) = (text, start, end) }
+    init(_ text: String, start: Double, end: Double) { (self.text, self.start, self.end) = (text, start, end) }
 }
 
 /// One subtitle.
-public struct Cue: Equatable, Sendable {
-    public var text: String
-    public var start: Double
-    public var end: Double
+nonisolated struct Cue: Equatable, Sendable {
+    var text: String
+    var start: Double
+    var end: Double
 }
 
 /// Starts a new subtitle after a sentence, at a pause, and before one gets too long to read.
-public func cues(_ words: [Word], longest: Int = 84, seconds: Double = 6, pause: Double = 1) -> [Cue] {
+nonisolated func makeCues(_ words: [Word], longest: Int = 84, seconds: Double = 6, pause: Double = 1) -> [Cue] {
     var cues: [Cue] = []
     var open: Cue?
     func close() {
@@ -37,4 +37,9 @@ public func cues(_ words: [Word], longest: Int = 84, seconds: Double = 6, pause:
 }
 
 /// In letters. Chinese, Japanese and Korean characters take the room of two.
-private func width(_ text: String) -> Int { text.unicodeScalars.reduce(0) { $0 + ($1.value >= 0x2E80 ? 2 : 1) } }
+private nonisolated func width(_ text: String) -> Int { text.unicodeScalars.reduce(0) { $0 + ($1.value >= 0x2E80 ? 2 : 1) } }
+
+/// The subtitle at this time. It stays for a moment, so that the last word can be read.
+nonisolated func cue(in cues: [Cue], at seconds: Double) -> Cue? {
+    cues.last { $0.start <= seconds }.flatMap { seconds < $0.end + 0.5 ? $0 : nil }
+}
