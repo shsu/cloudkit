@@ -268,12 +268,19 @@ enum VaultError: LocalizedError {
             record.encryptedValues["name"] = free
             try await Task {
                 let id = record.recordID.recordName
-                var saved = try await upload([record], waiting: waiting).first
-                do { try checkDeleted(id, in: folder) } catch {
-                    // Deleted while the listing was on its way. The next refresh cleans up the pieces.
-                    try await retrying(waiting: waiting) { try await delete([record.recordID]) }
-                    drop(id)
-                    throw error
+                var saved: CKRecord?
+                do {
+                    saved = try await upload([record], waiting: waiting).first
+                    try checkDeleted(id, in: folder)
+                } catch {
+                    guard deleted.contains(id) || deleted.contains(folder) else { throw error }
+                    // The listing can have arrived all the same, and the owner can have moved it out of the folder since then.
+                    // If iCloud can't tell, the upload stays pending, and the next refresh shows the file or cleans up its pieces.
+                    saved = try await retrying(waiting: waiting) { try await listed(record.recordID) }
+                    if saved == nil {
+                        drop(id)
+                        throw error
+                    }
                 }
                 Self.pendingUploads[id] = nil
                 // Only the confirmation got lost. If this fails too, the next refresh lists the file.
@@ -282,6 +289,16 @@ enum VaultError: LocalizedError {
                 if let saved, !isLocked, records[id] == nil, !deleted.contains(id) { keep(saved) }
             }.value
         }
+    }
+
+    /// The listing that iCloud has now. Nil if there is none, and it deletes one that was deleted here or whose folder was.
+    private func listed(_ id: CKRecord.ID) async throws -> CKRecord? {
+        do {
+            let record = try await database.record(for: id)
+            if !deleted.contains(id.recordName), !deleted.contains(record["parent"] as? String ?? Tree.root) { return record }
+            try await delete([id])
+            return nil
+        } catch let error as CKError where error.code == .unknownItem { return nil }
     }
 
     /// An import must not bring back a file, and a file whose folder is gone would show up at the top.

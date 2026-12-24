@@ -215,6 +215,35 @@ extension T {
     try await wait { isOnItsWay ? gate.count == 1 : db.count("Items") == 1 }; await a.refresh(); let x = try get(a, "x.txt"); await a.moveToTrash(x); await a.deleteForever(x); #expect(db.count("Items") == 0 && db.count("Pieces") == 0)
     gate.release(); await add.value; #expect(db.count("Items") == 0 && a.tree.items.isEmpty && a.message == "Not added:\nx.txt: It was deleted.", "\(a.message ?? "")"); await a.refresh(); #expect(a.tree.items.isEmpty && pending == 0)
   }
+  /// The listing arrives and its reply is late. The owner moves what arrived to another place, and deletes the old folder forever.
+  @Test(arguments: [false, true], [false, true]) func whatWasMovedOutOfADeletedFolderStays(isFolder: Bool, isLocked: Bool) async throws {
+    let a = await device(); await a.addFolder(named: "d", in: ""); let d = try get(a, "d"); let base = try onDisk("Trip/x.txt"); let name = isFolder ? "Trip" : "x.txt"; let gate = Gate(); let db = db
+    db.onReply = { if !$0.contains(".") { db.onReply = nil; _ = await gate.wait() } }; let add = Task { await a.add([base.appending(path: isFolder ? "Trip" : "Trip/x.txt")], to: d.id) }; try await wait { gate.count == 1 }
+    await a.refresh(); await a.move([try get(a, name).id], to: ""); await a.moveToTrash(d); await a.deleteForever(d); #expect(top(a) == [name] && a.message == nil); if isLocked { a.lock() }; gate.release(); await add.value
+    if isLocked { #expect(showsNoName(a)); await a.unlock(pin: "123456") }; #expect(a.message?.hasPrefix("Added \(isFolder ? 2 : 1).") == true && pending == 0, "\(a.message ?? "")")
+    await a.refresh(); #expect(paths(a) == (isFolder ? ["Trip", "Trip/x.txt"] : ["x.txt"]), "\(paths(a))"); #expect(try await content(a, try get(a, "x.txt")) == "Trip/x.txt")
+  }
+  /// Lets the listing arrive without a reply after Delete Forever has read the list and before the folder is gone.
+  func arriveInADeletedFolder(_ a: VaultModel) async throws {
+    await a.addFolder(named: "d", in: ""); let d = try get(a, "d"); await a.moveToTrash(d); let f = try bigFile(); let gate = hold(listings: true); let db = db; let add = Task { await a.add([f], to: d.id) }; try await wait { gate.count == 1 }
+    db.onDelete = { await MainActor.run { db.loseReply = true; gate.release() }; try? await self.wait { db.count("Items") == 2 } }; db.onSave = nil; await a.deleteForever(d); await add.value
+  }
+  @Test func aFileThatArrivedInADeletedFolderGoesAway() async throws {
+    let a = await device(); a.store.retryDelay = .milliseconds(20); try await arriveInADeletedFolder(a); #expect(a.message == "Not added:\nx.txt: Its folder was deleted.", "\(a.message ?? "")")
+    #expect(db.count("Items") == 0 && pending == 1, "the pieces go with the next refresh"); await a.refresh(); #expect(a.tree.items.isEmpty && db.count("Pieces") == 0 && pending == 0, "\(top(a))")
+  }
+  /// iCloud can't be asked where the file is, or can't delete it. The next refresh shows it at the top then, and it is whole.
+  @Test(arguments: [false, true]) func aFileThatICloudKeepsLosesNothing(isFound: Bool) async throws {
+    let a = await device(); a.store.retryDelay = .milliseconds(1); a.store.uploadTries = 3; let db = db; db.onRead = { _ in if isFound { db.failNext = .networkFailure } else { throw CKError(.networkFailure) } }
+    try await arriveInADeletedFolder(a); #expect(a.message == "Not added:\nx.txt: iCloud can’t be reached. Check your connection." && pending == 1 && db.count("Pieces") == 10, "\(a.message ?? "")")
+    db.onRead = nil; db.failNext = nil; await a.refresh(); #expect(top(a) == ["x.txt"] && pending == 0); #expect(try await content(a, try get(a, "x.txt")).count == 40)
+  }
+  /// The owner deletes the file while the second try is on its way. That one brings the listing back, and its reply gets lost too.
+  @Test func aRetryWithoutAReplyBringsNothingBack() async throws {
+    let a = await device(); a.store.retryDelay = .milliseconds(5); let f = try bigFile(); let gate = Gate(); let db = db; db.loseReply = true; db.onSave = { if !$0.contains("."), !db.loseReply { db.onSave = nil; _ = await gate.wait() } }
+    let add = Task { await a.add([f], to: "") }; try await wait { gate.count == 1 }; await a.refresh(); let x = try get(a, "x.txt"); await a.moveToTrash(x); await a.deleteForever(x); #expect(db.count("Items") == 0 && db.count("Pieces") == 0)
+    db.loseReply = true; gate.release(); await add.value; #expect(a.message == "Not added:\nx.txt: It was deleted.", "\(a.message ?? "")"); #expect(db.count("Items") == 0); await a.refresh(); #expect(a.tree.items.isEmpty && pending == 0)
+  }
 
   // MARK: Cancel
 
