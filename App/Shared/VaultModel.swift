@@ -103,6 +103,7 @@ import Observation
 
     func refresh() async {
         await work("Checking iCloud…") { () async throws(VaultError) in try await store.refresh() }
+        await store.positions.refresh()  // after the list is on screen
     }
 
     func show(_ item: Item) async {
@@ -177,6 +178,7 @@ import Observation
 
     func deleteForever(_ item: Item) async {
         await work("Deleting…") { () async throws(VaultError) in try await store.deleteForever(item.id) }
+        await store.positions.send()
     }
 
     // MARK: Cache
@@ -195,16 +197,18 @@ import Observation
         if !isPlaying { lastPlayed = .now }
     }
 
-    /// Seconds by record ID, on this device only. The IDs are random, so they give nothing away while the vault is locked.
-    private var positions: [String: Double] {
-        get { UserDefaults.standard.dictionary(forKey: "positions") as? [String: Double] ?? [:] }
-        set { UserDefaults.standard.set(newValue, forKey: "positions") }
-    }
+    func position(of item: Item) -> Double? { store.positions.all[item.id]?.resume }
 
-    func position(of item: Item) -> Double? { positions[item.id] }
+    /// Partly watched items with the seconds left. Empty while locked, because the list is.
+    var continueWatching: [(item: Item, left: Double)] { tree.continueWatching(store.positions.all) }
 
-    func stopped(_ item: Item, at seconds: Double, duration: Double) {
-        positions[item.id] = resumePoint(stopped: seconds, duration: duration)
+    /// The player calls this when it closes, when the vault locks, and once a minute while it plays.
+    /// The save goes on after a lock. The task ends when iCloud has it or can't be reached.
+    @discardableResult func stopped(_ item: Item, at seconds: Double, duration: Double) -> Task<Void, Never> {
+        // A video that stayed paused counts from its pause, so it doesn't replace what another device played since.
+        let saved = isPlaying ? .now : lastPlayed ?? .now
+        if tree.items[item.id] != nil { store.positions.save(Position(seconds: seconds, duration: duration, saved: saved), for: item.id) }
+        return Task { await store.positions.send() }
     }
 
     // MARK: Add and export

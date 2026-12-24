@@ -26,6 +26,15 @@ import Testing
         #expect(lengthText(seconds) == text)
     }
 
+    @Test(
+        arguments: [
+            (0, "Less than 1 min left"), (59.9, "Less than 1 min left"), (60, "1 min left"), (2519, "41 min left"), (3599.9, "59 min left"),
+            (3600, "1 h 0 min left"), (3720, "1 h 2 min left"), (86_400, "24 h 0 min left"),
+        ] as [(Double, String)])
+    func showsWhatIsLeft(seconds: Double, text: String) {
+        #expect(leftText(seconds) == text)
+    }
+
     /// Starting over beats resuming when barely begun or nearly finished.
     @Test(
         arguments: [(5, 600, nil), (300, 600, 300), (590, 600, nil), (7000, 7200, nil), (6000, 7200, 6000), (20, 30, nil), (50, .nan, 50), (.nan, 600, nil)]
