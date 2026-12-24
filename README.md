@@ -61,6 +61,8 @@ Apps that you run from Xcode use CloudKit's development database, which can be e
 
 The app remembers where you stopped, separately on each device. It starts from the beginning if you stopped in the first 10 seconds or the last 5%, or if the recording is shorter than a minute.
 
+If the connection drops during an upload, the app waits and carries on from the same place. It gives up after about 15 minutes without a connection. Quitting the app during an upload means that you have to add that file again.
+
 While a video or recording is open, the app loads ahead even when playback is paused. The bar above the controls shows how much is ready. When it says **Loaded to the end**, the rest plays without a connection.
 
 The cache holds up to 1 GB, and up to 896 MB of it lies ahead. Longer videos keep loading as you watch. The cache is encrypted, and locking the app deletes it. To change the size, edit the default values of `kept` and `ahead` in `App/CloudStore.swift`. Each unit is one 4 MB piece.

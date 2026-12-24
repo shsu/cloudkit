@@ -187,6 +187,10 @@ import Observation
 
     /// Keeps going after a lock, so files already picked still arrive.
     func add(_ urls: [URL], to parent: String) async {
+        #if os(macOS)
+            let awake = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Adding files to the vault")
+            defer { ProcessInfo.processInfo.endActivity(awake) }
+        #endif
         var failed: [String] = []
         let mine = session
         for (index, url) in urls.enumerated() {
@@ -201,10 +205,10 @@ import Observation
                 try await CloudStore.copy(url, to: copy)
                 try await store.addFile(
                     copy, named: url.lastPathComponent, in: parent, thumbnail: await Thumbnail.make(copy), info: await MediaInfo.read(copy),
-                    scratch: uploads.folder
-                ) {
-                    activity = "Adding \(index + 1) of \(urls.count), \($0.formatted(.percent.precision(.fractionLength(0)))). Keep the app open…"
-                }
+                    scratch: uploads.folder,
+                    waiting: { activity = "Adding \(index + 1) of \(urls.count). Waiting for iCloud…" },
+                    progress: { activity = "Adding \(index + 1) of \(urls.count), \($0.formatted(.percent.precision(.fractionLength(0)))). Keep the app open…" }
+                )
                 if mine == session { tree = store.tree }
             } catch { failed.append("\(url.lastPathComponent): \(error.localizedDescription)") }
         }

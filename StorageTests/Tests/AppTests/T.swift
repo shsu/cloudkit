@@ -156,19 +156,46 @@ import Testing
     await a.moveToTrash(i); await a.deleteForever(i); #expect(db.count("Pieces") == 0 && db.count("Items") == 0)
   }
   @Test func failedUploadIsNotListedAndIsCleanedUp() async throws {
-    let a = await device(); db.failSaving = ".5"; await a.add([try src("x.txt", String(repeating: "a", count: 40))], to: "")
+    let a = await device(); a.store.uploadTries = 1; db.failSaving = ".5"; await a.add([try src("x.txt", String(repeating: "a", count: 40))], to: "")
     #expect(a.message?.contains("x.txt") == true && db.count("Items") == 0 && db.count("Pieces") > 0 && a.tree.items.isEmpty); await a.refresh(); #expect(db.count("Pieces") == 0 && pending == 0)
   }
   @Test func lostConfirmationKeepsTheFile() async throws {
-    let a = await device(); db.loseReply = true; await a.add([try src("x.txt", "hello world")], to: ""); #expect(a.message?.hasPrefix("Not added") == true)
+    let a = await device(); a.store.uploadTries = 1; db.loseReply = true; await a.add([try src("x.txt", "hello world")], to: ""); #expect(a.message?.hasPrefix("Not added") == true)
     await a.refresh(); #expect(pending == 0); await a.show(try get(a, "x.txt")); #expect(try String(contentsOf: #require(a.preview), encoding: .utf8) == "hello world")
   }
   @Test func lockDuringCleanupNeverDeletesGoodFiles() async throws {
-    let a = await device(); db.loseReply = true; await a.add([try src("good.txt", "hello world")], to: "")
+    let a = await device(); a.store.uploadTries = 1; db.loseReply = true; await a.add([try src("good.txt", "hello world")], to: "")
     let good = db.count("Pieces")
     // several abandoned uploads, so that whatever the order one is deleted before the good file is looked at
     var p = UserDefaults.standard.dictionary(forKey: "pendingUploads") as! [String: Int]; for n in 0..<20 { p["dead\(n)"] = 1 }; UserDefaults.standard.set(p, forKey: "pendingUploads")
     db.onDelete = { await a.lock() }; await a.refresh(); #expect(a.phase == .locked); #expect(db.count("Pieces") == good)
+  }
+  /// 40 bytes are 10 pieces, so 3 batches and the listing.
+  func bigFile() throws -> URL { try src("x.txt", String(repeating: "0123456789", count: 4)) }
+  func arrived(_ a: VaultModel) async throws { #expect(a.message?.hasPrefix("Added 1") == true, "\(a.message ?? "")"); #expect(db.count("Pieces") == 10 && db.count("Items") == 1 && pending == 0); await a.show(try get(a, "x.txt")); #expect(try String(contentsOf: #require(a.preview), encoding: .utf8) == String(repeating: "0123456789", count: 4)) }
+  @Test func uploadContinuesAfterADroppedConnection() async throws {
+    let a = await device(); a.store.retryDelay = .milliseconds(5); db.delay = .milliseconds(5); let f = try bigFile(); let t = Task { await a.add([f], to: "") }
+    try await wait { db.count("Pieces") >= 4 }; db.offline = true; try await wait { a.activity?.contains("Waiting for iCloud") == true }; #expect(a.activity?.contains("Waiting for iCloud") == true); let before = db.names("Pieces")
+    db.offline = false; await t.value; #expect(Set(before).isSubset(of: db.names("Pieces")), "it continues, and doesn't start again"); try await arrived(a)
+  }
+  @Test(arguments: [CKError.Code.networkFailure, .networkUnavailable, .serviceUnavailable, .requestRateLimited, .zoneBusy, .serverResponseLost]) func uploadSurvivesEachTemporaryError(code: CKError.Code) async throws {
+    let a = await device(); a.store.retryDelay = .milliseconds(1); db.failSaves = [CKError(code), CKError(code)]; await a.add([try bigFile()], to: ""); try await arrived(a)
+  }
+  @Test(arguments: [false, true]) func lostRepliesDontFailOrDuplicate(conflictsThrow: Bool) async throws {
+    let a = await device(); a.store.retryDelay = .milliseconds(1); db.conflictsThrow = conflictsThrow; db.losePieceReply = true; db.loseReply = true; await a.add([try bigFile()], to: ""); try await arrived(a)
+  }
+  @Test func uploadWaitsAsLongAsICloudAsks() async throws {
+    let a = await device(); a.store.retryDelay = .milliseconds(1); db.failSaves = [CKError(.requestRateLimited, retryAfter: 0.3)]; await a.add([try bigFile()], to: ""); #expect(try #require(db.saveTimes.dropFirst().first) - db.saveTimes[0] >= .milliseconds(300)); try await arrived(a)
+  }
+  @Test func fullStorageFailsAtOnce() async throws {
+    let a = await device(); db.failSaves = [CKError(.quotaExceeded)]; await a.add([try bigFile()], to: ""); #expect(db.saveTimes.count == 1 && a.message?.contains("storage is full") == true)
+  }
+  @Test func uploadGivesUpInTheEnd() async throws {
+    let a = await device(); a.store.retryDelay = .milliseconds(1); a.store.uploadTries = 3; db.failSaves = Array(repeating: CKError(.networkFailure), count: 9); await a.add([try bigFile()], to: ""); #expect(db.saveTimes.count == 3 && a.message?.hasPrefix("Not added") == true)
+  }
+  @Test func uploadFinishesAfterALockWhileWaiting() async throws {
+    let a = await device(); a.store.retryDelay = .milliseconds(5); db.offline = true; let f = try bigFile(); let t = Task { await a.add([f], to: "") }
+    try await wait { a.activity?.contains("Waiting for iCloud") == true }; a.lock(); db.offline = false; await t.value; #expect(a.tree.items.isEmpty && a.store.tree.items.isEmpty && a.message == nil); await a.unlock(pin: "123456"); a.message = "Added 1"; try await arrived(a)
   }
   @Test func restoredElsewhereIsNotDeleted() async throws {
     let a = await device(); await a.add([try src("x.txt", "hello")], to: ""); let x = try get(a, "x.txt"); await a.moveToTrash(x); let b = await device("b"); await b.restore(x)

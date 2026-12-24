@@ -69,6 +69,8 @@ final class CloudStore {
     private var loading = 0
     private var isWaitingToRetry = false
     var retryDelay = Duration.seconds(5)
+    /// About 15 minutes of waiting for each batch.
+    var uploadTries = 20
     var piecesKept: Int { cache.count }
     private var uploading: Set<String> = []
 
@@ -131,9 +133,14 @@ final class CloudStore {
 
     /// Uploads the contents first and the listing last, so a file only appears once it is complete.
     /// `file` must not change until this returns. `scratch` holds one batch of pieces at a time.
-    func addFile(_ file: URL, named name: String, in folder: String, thumbnail: Data?, info: MediaInfo?, scratch: URL, progress: (Double) -> Void = { _ in })
+    /// Waits and carries on when the connection drops or iCloud is busy, and calls `waiting` each time.
+    func addFile(
+        _ file: URL, named name: String, in folder: String, thumbnail: Data?, info: MediaInfo?, scratch: URL, waiting: () -> Void = {},
+        progress: (Double) -> Void
+    )
         async throws(VaultError)
     {
+        let mine = generation  // from the start, so a lock at any point keeps the name out of memory
         let record = newRecord(named: name, in: folder)
         let id = record.recordID.recordName
         uploading.insert(id)
@@ -158,8 +165,7 @@ final class CloudStore {
                     piece["file"] = CKAsset(fileURL: url)
                     return piece
                 }
-                let results = try await database.modifyRecords(saving: saving, deleting: [], savePolicy: .ifServerRecordUnchanged, atomically: true).saveResults
-                for piece in saving { _ = try results[piece.recordID]?.get() ?? { throw VaultError.cloud("iCloud didn’t confirm the upload.") }() }
+                _ = try await upload(saving, waiting: waiting)
                 progress(Double(batch.upperBound) / Double(pieces.count))
             }
             record["size"] = size
@@ -167,9 +173,61 @@ final class CloudStore {
             if let thumbnail { record.encryptedValues["thumbnail"] = thumbnail }
             if let info { record.encryptedValues["info"] = try JSONEncoder().encode(info) }
             record.encryptedValues["name"] = tree.freeName(name, in: folder)
+            var saved = try await upload([record], waiting: waiting).first
+            Self.pendingUploads[id] = nil
+            // Only the confirmation got lost. If this fails too, the next refresh lists the file.
+            if saved == nil { saved = try? await database.record(for: record.recordID) }
+            if let saved, mine == generation { keep(saved) }
         } catch { throw VaultError(error) }
-        try await save(record)
-        Self.pendingUploads[id] = nil
+    }
+
+    /// Saves new records that only this upload writes, so one that already exists is an earlier try that did arrive.
+    /// Returns the records that iCloud confirmed now.
+    private func upload(_ new: [CKRecord], waiting: () -> Void) async throws -> [CKRecord] {
+        var tries = 0
+        while true {
+            tries += 1
+            do {
+                let results = try await saveResults(new)
+                var arrived = false
+                var errors: [any Error] = []
+                var saved: [CKRecord] = []
+                for record in new {
+                    switch results[record.recordID] {
+                    case .success(let record): saved.append(record)
+                    case .failure(let error as CKError) where error.code == .serverRecordChanged: arrived = true
+                    case .failure(let error): errors.append(error)
+                    case nil: throw VaultError.cloud("iCloud didn’t confirm the upload.")
+                    }
+                }
+                // A batch is saved as a whole, so one record that exists means that they all arrived.
+                // Otherwise, look for the error that isn't about the batch.
+                if !arrived, let error = errors.first(where: { ($0 as? CKError)?.code != .batchRequestFailed }) ?? errors.first { throw error }
+                return saved
+            } catch let error as CKError where tries < uploadTries && Self.isTemporary(error) {
+                waiting()
+                let delay = min(retryDelay * (1 << min(tries - 1, 10)), .seconds(60))
+                try await Task.sleep(for: max(delay, .seconds(error.retryAfterSeconds ?? 0)))
+            }
+        }
+    }
+
+    private func saveResults(_ new: [CKRecord]) async throws -> [CKRecord.ID: Result<CKRecord, any Error>] {
+        do {
+            return try await database.modifyRecords(saving: new, deleting: [], savePolicy: .ifServerRecordUnchanged, atomically: true).saveResults
+        } catch let error as CKError where error.code == .partialFailure {
+            guard let errors = error.partialErrorsByItemID else { throw error }
+            return errors.reduce(into: [:]) { results, item in
+                if let id = item.key as? CKRecord.ID { results[id] = .failure(item.value) }
+            }
+        }
+    }
+
+    private static func isTemporary(_ error: CKError) -> Bool {
+        switch error.code {
+        case .networkUnavailable, .networkFailure, .serviceUnavailable, .requestRateLimited, .zoneBusy, .serverResponseLost: true
+        default: false
+        }
     }
 
     /// Uploads that started here and haven't been confirmed, with their piece counts. Survives a crash.
