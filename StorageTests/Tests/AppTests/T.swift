@@ -241,6 +241,16 @@ import Testing
     await b.refresh(); let d = try get(b, "d"); try await a.store.refresh(); await b.moveToTrash(d); await b.deleteForever(d); try await a.store.refresh(); if endsImport { await a.add([try src("x.txt", "1")], to: "") }
     gate.release(); await new.value; #expect(top(a) == (endsImport ? ["x.txt"] : []) && a.store.tree.items.count == (endsImport ? 1 : 0), "\(top(a))")
   }
+  /// Only the upper case changes, or nothing does, so the item's own name isn't taken.
+  @Test func anItemsOwnNameIsFreeForIt() async throws {
+    let a = await device(); for name in ["trip", "e"] { await a.addFolder(named: name, in: "") }; await a.rename(try get(a, "trip"), to: "Trip"); #expect(top(a) == ["e", "Trip"], "\(top(a))")
+    await a.restore(try get(a, "Trip")); #expect(top(a) == ["e", "Trip"], "restored elsewhere already: \(top(a))"); await a.rename(try get(a, "e"), to: "TRIP"); #expect(top(a) == ["Trip", "TRIP 2"], "\(top(a))")
+  }
+  /// It shows at the top, and the owner moves it there.
+  @Test func aFileWhoseFolderIsGoneKeepsItsNameAtTheTop() async throws {
+    let a = await device(); await a.addFolder(named: "d", in: ""); let d = try get(a, "d"); let b = await device("b"); await a.moveToTrash(d); let x = try src("x.txt", "1")
+    db.onDelete = { await b.add([x], to: d.id) }; await a.deleteForever(d); await a.refresh(); #expect(top(a) == ["x.txt"]); await a.move([try get(a, "x.txt").id], to: ""); #expect(top(a) == ["x.txt"] && a.message == nil, "\(top(a))")
+  }
   @Test func thumbnailsLoadTogetherAndVanishOnLock() async throws {
     let a = await device(); await a.add([try src("1.jpg", "1"), try src("2.jpg", "2"), try src("3.jpg", "3")], to: ""); let items = a.tree.children(of: "")
     await withTaskGroup(of: Void.self) { g in for i in items { g.addTask { await a.wantThumbnail(i) } } }

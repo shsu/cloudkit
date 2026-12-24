@@ -401,14 +401,14 @@ enum VaultError: LocalizedError {
 
     func rename(_ id: String, to name: String) async throws(VaultError) {
         guard let item = tree.items[id], item.name != name else { return }
-        try await withFreeName(name, in: item.parent) { free async throws(VaultError) in
+        try await withFreeName(name, for: id, in: item.parent) { free async throws(VaultError) in
             try await change(id) { $0.encryptedValues["name"] = free }
         }
     }
 
     func move(_ id: String, to folder: String) async throws(VaultError) {
         guard let item = tree.items[id], tree.moveTargets(for: [id]).contains(where: { $0.id == folder }) else { throw .changedElsewhere }
-        try await withFreeName(item.name, in: folder) { free async throws(VaultError) in
+        try await withFreeName(item.name, for: id, in: folder) { free async throws(VaultError) in
             try await change(id) {
                 $0["parent"] = folder
                 $0.encryptedValues["name"] = free
@@ -423,7 +423,7 @@ enum VaultError: LocalizedError {
     func restore(_ id: String) async throws(VaultError) {
         guard let item = tree.items[id] else { return }
         let folder = tree.restoreParent(for: id)
-        try await withFreeName(item.name, in: folder) { free async throws(VaultError) in
+        try await withFreeName(item.name, for: id, in: folder) { free async throws(VaultError) in
             try await change(id) {
                 $0["trashed"] = nil as Date?
                 $0["parent"] = folder
@@ -682,14 +682,16 @@ enum VaultError: LocalizedError {
         remembered?[Tree.root, default: []].formUnion(names(in: Tree.root, of: list))  // with items whose folder is gone
     }
 
-    private func names(in folder: String, of list: Tree) -> Set<String> { Set(list.children(of: folder).map { $0.name.lowercased() }) }
+    private func names(in folder: String, of list: Tree, except id: String? = nil) -> Set<String> {
+        Set(list.children(of: folder).filter { $0.id != id }.map { $0.name.lowercased() })
+    }
 
     /// Saves under a name that nothing in the folder has. Nothing else can choose that name until the save has ended and `tree` shows the result.
-    /// An import also avoids every name that it remembers.
+    /// An import also avoids every name that it remembers. `id` is the item that gets the name, and its own name isn't taken for it.
     private func withFreeName<Failure: Error>(
-        _ name: String, in folder: String, forImport: Bool = false, _ save: (String) async throws(Failure) -> Void
+        _ name: String, for id: String? = nil, in folder: String, forImport: Bool = false, _ save: (String) async throws(Failure) -> Void
     ) async throws(Failure) {
-        var used = names(in: folder, of: tree).union(saving[folder] ?? [])
+        var used = names(in: folder, of: tree, except: id).union(saving[folder] ?? [])
         if forImport { used.formUnion(remembered?[folder] ?? []) }
         let free = Tree.freeName(name, avoiding: used)
         saving[folder, default: []].insert(free.lowercased())
