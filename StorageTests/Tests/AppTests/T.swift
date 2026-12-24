@@ -228,6 +228,14 @@ import Testing
     db.onPage = { _ = await gate.wait() }; let delete = Task { await a.deleteForever(x) }; try await wait { gate.count == 1 }; db.onPage = nil; db.failNext = .changeTokenExpired; try await a.store.refresh(); #expect(a.store.isComplete)
     await b.restore(x); gate.release(); await delete.value; #expect(a.message?.contains("changed on another device") == true, "\(a.message ?? "")"); #expect(db.count("Pieces") == 2 && db.count("Items") == 1 && top(a) == ["x.txt"])
   }
+  /// Another refresh has started the list over, and only the folder and one of its files are here. The other two would end up at the top.
+  @Test func anIncompleteListDeletesNothing() async throws {
+    let a = await device(); await a.addFolder(named: "d", in: ""); let d = try get(a, "d"); await a.moveToTrash(d); await a.add([try src("x.txt", "1"), try src("y.txt", "1"), try src("z.txt", "1")], to: d.id); await a.refresh(); a.message = nil
+    let (first, second) = (Gate(), Gate()); var pages = 0; db.onPage = { _ = await first.wait() }; let delete = Task { await a.deleteForever(d) }; try await wait { first.count == 1 }
+    db.onPage = { if await MainActor.run(body: { pages += 1; return pages == 2 }) { _ = await second.wait() } }; db.failNext = .changeTokenExpired; let refresh = Task { try await a.store.refresh() }; try await wait { second.count == 1 }
+    #expect(!a.store.isComplete && a.store.tree.items.count == 2 && a.store.tree.items[d.id] != nil); first.release(); await delete.value; #expect(a.message?.contains("changed on another device") == true, "\(a.message ?? "")")
+    second.release(); try await refresh.value; #expect(db.count("Items") == 4 && db.count("Pieces") == 3 && a.store.tree.items.count == 4)
+  }
   /// The reply to a save can be older than what a refresh found in the meantime.
   @Test func aLateReplyHidesNoRestore() async throws {
     let a = await device(); await a.add([try src("x.txt", "hello")], to: ""); let x = try get(a, "x.txt"); let b = await device("b"); let gate = Gate(); let db = db

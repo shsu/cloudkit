@@ -244,6 +244,12 @@ extension T {
     let add = Task { await a.add([f], to: "") }; try await wait { gate.count == 1 }; await a.refresh(); let x = try get(a, "x.txt"); await a.moveToTrash(x); await a.deleteForever(x); #expect(db.count("Items") == 0 && db.count("Pieces") == 0)
     db.loseReply = true; gate.release(); await add.value; #expect(a.message == "Not added:\nx.txt: It was deleted.", "\(a.message ?? "")"); #expect(db.count("Items") == 0); await a.refresh(); #expect(a.tree.items.isEmpty && pending == 0)
   }
+  /// The folder is still there, so the owner can restore it and add to it again.
+  @Test func aFolderThatCouldNotBeDeletedTakesFilesAgain() async throws {
+    let a = await device(); await a.addFolder(named: "d", in: ""); let d = try get(a, "d"); await a.moveToTrash(d); await a.refresh(); let db = db; db.onPage = { db.onPage = nil; db.failNext = .networkFailure }
+    await a.deleteForever(d); #expect(a.message?.contains("can’t be reached") == true && a.tree.trash.map(\.id) == [d.id], "\(a.message ?? "")"); a.message = nil
+    await a.restore(d); await a.add([try src("x.txt", "1")], to: d.id); #expect(paths(a) == ["d", "d/x.txt"] && a.message?.hasPrefix("Added 1.") == true, "\(a.message ?? "")")
+  }
 
   // MARK: Cancel
 
