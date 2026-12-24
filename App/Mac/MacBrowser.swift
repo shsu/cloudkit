@@ -45,10 +45,26 @@ struct BrowserView: View {
             Label("Favorites", systemImage: "heart").tag(BrowserState.Route.favorites)
             Label("Recently Deleted", systemImage: "trash").tag(BrowserState.Route.trash)
             Section("Folders") {
-                ForEach(model.tree.children(of: Tree.root).filter(\.isFolder)) { place($0.name, "folder", $0.id) }
+                OutlineGroup(folders(in: Tree.root, levels: Tree.levels), children: \.inside) { place($0.name, "folder", $0.folder) }
             }
         }
         .navigationSplitViewColumnWidth(min: 160, ideal: 200)
+    }
+
+    private struct Folder: Identifiable {
+        let folder: String
+        let name: String
+        /// Nil without folders, so that the row has no arrow.
+        let inside: [Folder]?
+        var id: BrowserState.Route { .folder(folder) }  // what a click selects
+    }
+
+    private func folders(in parent: String, levels: Int) -> [Folder] {
+        guard levels > 0 else { return [] }
+        return model.tree.children(of: parent).filter(\.isFolder).map {
+            let inside = folders(in: $0.id, levels: levels - 1)
+            return Folder(folder: $0.id, name: $0.name, inside: inside.isEmpty ? nil : inside)
+        }
     }
 
     private func place(_ name: String, _ symbol: String, _ folder: String) -> some View {
@@ -121,6 +137,11 @@ extension VaultModel {
         }
         if !files.isEmpty { Task { await add(files, to: folder) } }
         // For example, a folder can't go into itself. After a lock, nothing can.
+        guard !ids.contains(folder) else { return }  // let go where it was picked up
+        guard !tree.isTooDeep(ids, in: folder) else {
+            message = "The vault has two levels of folders, and this would make a third."
+            return
+        }
         guard !ids.isEmpty, tree.moveTargets(for: ids).contains(where: { $0.id == folder }) else { return }
         Task { await move(ids, to: folder) }
     }
@@ -177,7 +198,7 @@ private struct FolderView: View {
                 }
                 .disabled(isFavorites || model.activity != nil)
                 Menu("More", systemImage: "ellipsis.circle") {
-                    Button("New Folder…") { perform(.newFolder) }.disabled(isFavorites)
+                    Button("New Folder…") { perform(.newFolder) }.disabled(isFavorites || model.tree.depth(of: id) >= Tree.levels)
                     Button("Refresh") { Task { await model.refresh() } }
                     ClearCacheButton(model: model)
                     Section("Storage: \(model.tree.usage.bytes.formatted(.byteCount(style: .file))) in \(model.tree.usage.files) files") {

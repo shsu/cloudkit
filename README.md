@@ -61,7 +61,7 @@ Do the checks in this order. If streaming fails, stop there, because the player 
 
 ### Adding and organizing on the Mac
 
-1. Drop a folder that has subfolders onto the window. Then add one with **Files and Folders** in the Add menu. The same folders must appear in the vault. Drop a file from Finder onto a folder in the vault. It must land in that folder. Drop another one onto the thumbnail of a file. It must land in the open folder.
+1. Drop a folder that has subfolders onto the window. Then add one with **Files and Folders** in the Add menu. The same folders must appear in the vault, up to two levels. Drop a file from Finder onto a folder in the vault. It must land in that folder. Drop another one onto the thumbnail of a file. It must land in the open folder.
 2. Add a few photos and videos from your Photos library. All of them must arrive.
 3. While files are being added, open a folder, play a video, and rename a file. All of that must work.
 4. Lock the vault while files are being added, and unlock it later. The files must be there, and the lock screen must not have shown any name.
@@ -70,15 +70,16 @@ Do the checks in this order. If streaming fails, stop there, because the player 
 7. Choose **Cancel Import** while a large file is being added. Complete files must stay, and the interrupted one must not appear.
 8. Choose **Select** and click two files. The other toolbar buttons must stay in place. Drag one of the two onto a folder. Check on the iPhone that both moved. Try to drag a file to the desktop. Nothing must arrive there.
 9. Open a folder, and then drag a file onto **Vault** in the sidebar. The file must leave the folder. Drag it onto a folder in the sidebar. It must be in that folder.
-10. Sort by each choice in both directions, and then reopen the app. The choice must remain.
-11. Search for a file inside a folder. The result must show the name of the folder.
-12. Click, Command-click, and right-click a file. They must open it, select it, and show its menu.
-13. Delete a file, restore it, delete it again, and then choose **Delete Forever** in **Recently Deleted**. It must disappear on the iPhone after a refresh.
-14. Choose **Details** from the menu of a video. Compare the codec, resolution, and bitrate with QuickTime Player.
-15. Rest the pointer on a video thumbnail. It must play from the middle, at double speed and without sound.
-16. Choose **Export Everything**, and then open some of the exported files.
+10. Add a folder with three levels of subfolders. All files must arrive, and the vault must show only two levels. Drag a folder that holds a folder onto another folder. The app must refuse and say why.
+11. Sort by each choice in both directions, and then reopen the app. The choice must remain.
+12. Search for a file inside a folder. The result must show the name of the folder.
+13. Click, Command-click, and right-click a file. They must open it, select it, and show its menu.
+14. Delete a file, restore it, delete it again, and then choose **Delete Forever** in **Recently Deleted**. It must disappear on the iPhone after a refresh.
+15. Choose **Details** from the menu of a video. Compare the codec, resolution, and bitrate with QuickTime Player.
+16. Rest the pointer on a video thumbnail. It must play from the middle, at double speed and without sound.
+17. Choose **Export Everything**, and then open some of the exported files.
 
-17. Try each command in the File, Edit, View, Go, and Playback menus. While the vault is locked, the commands that change, sort, or play files must be gray.
+18. Try each command in the File, Edit, View, Go, and Playback menus. While the vault is locked, the commands that change, sort, or play files must be gray.
 
 ### Favorites
 
@@ -126,6 +127,8 @@ The app remembers where you stopped, on all your devices. It starts from the beg
 If the connection drops during an upload, the app waits and carries on from the same place. It gives up after about 15 minutes without a connection. If you quit the app during an upload, add the unfinished files again.
 
 When you add a file again within 7 days, on the same Mac, the app carries on from the part that arrived. It first checks that this part is still in iCloud and matches the file. If the file changed, the upload starts from the beginning. The unfinished part counts toward your iCloud storage. The app deletes it at a refresh after the 7 days, or at the next refresh if you choose **Cancel Import**.
+
+The vault has two levels of folders, such as Trips and then Japan. When you add a folder that goes deeper, the files from the deeper folders go into the second level. The app tells you how many folders it left out.
 
 When you add a folder, the app skips hidden files, links, and packages, and tells you how many it skipped.
 

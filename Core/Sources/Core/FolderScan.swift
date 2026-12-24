@@ -5,10 +5,12 @@ nonisolated struct FolderScan: Sendable {
     var folders: [[String]] = []
     var files: [(url: URL, folder: [String])] = []
     var skipped = 0
+    /// Folders below the last level. What they hold goes into the folder above.
+    var flattened = 0
     var unreadable: [String] = []
 
     /// Skips hidden files, symbolic links, and packages, and doesn't look inside them. The caller says what a package is, because only Apple systems know.
-    static func scan(_ urls: [URL], isPackage: (URL) -> Bool) -> FolderScan {
+    static func scan(_ urls: [URL], levels: Int = Tree.levels, isPackage: (URL) -> Bool) -> FolderScan {
         var scan = FolderScan()
         var used: Set<String> = []
 
@@ -23,10 +25,16 @@ nonisolated struct FolderScan: Sendable {
                     scan.skipped += 1
                 } else if type == .typeDirectory {
                     let contents = try FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: nil)
+                    let contentsInOrder = contents.sorted { $0.lastPathComponent < $1.lastPathComponent }
+                    guard parent.count < levels else {
+                        scan.flattened += 1
+                        for entry in contentsInOrder { visit(entry, in: parent) }
+                        return
+                    }
                     let own = parent.isEmpty ? Tree.freeName(name, avoiding: used) : name
                     if parent.isEmpty { used.insert(own.lowercased()) }
                     scan.folders.append(parent + [own])
-                    for entry in contents.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) { visit(entry, in: parent + [own]) }
+                    for entry in contentsInOrder { visit(entry, in: parent + [own]) }
                 } else if type == .typeRegular, FileManager.default.isReadableFile(atPath: url.path) {
                     scan.files.append((url, parent))
                 } else {

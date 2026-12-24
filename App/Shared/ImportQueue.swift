@@ -16,7 +16,7 @@ import Observation
     nonisolated static let pickedFolder = "Picked"
 
     private struct Tally {
-        var total = 0, begun = 0, added = 0, skipped = 0
+        var total = 0, begun = 0, added = 0, skipped = 0, flattened = 0
         /// Photos and videos that the photo picker couldn't hand over.
         var missing = 0
         var failed: [String] = []
@@ -47,6 +47,7 @@ import Observation
         if tasks.isEmpty { begin() }
         tally.total += count
         let previous = tasks.last
+        let levels = max(Tree.levels - store.tree.depth(of: parent), 0)  // read now, because a lock empties the list
         let task = Task {
             let urls = await files()
             if !Task.isCancelled {
@@ -54,7 +55,7 @@ import Observation
                 tally.missing += count - urls.count
             }
             await previous?.value
-            await run(urls, to: parent, arePicked: arePicked)
+            await run(urls, to: parent, levels: levels, arePicked: arePicked)
             tasks.removeFirst()
             guard let next = tasks.first else { return end() }
             if !next.isCancelled { (isStopping, progress) = (false, "Preparing…") }  // it may still be copying
@@ -98,18 +99,22 @@ import Observation
         if !isCancelled, tally.failed.isEmpty, tally.added > 0 { lines.append("Added \(tally.added). The originals are still where they were.") }
         if tally.missing > 0 { lines.append("\(tally.missing) couldn’t be read from Photos.") }
         if tally.skipped > 0 { lines.append("Skipped \(tally.skipped) hidden files, links or packages.") }
+        if tally.flattened > 0 {
+            lines.append("The vault has two levels of folders. Files from deeper folders (\(tally.flattened)) went into the folder above.")
+        }
         tally = Tally()  // it holds names
         if !lines.isEmpty { onEnd(lines.joined(separator: "\n"), failed > 0 ? "\(failed) of \(total) files weren’t added." : nil) }
     }
 
-    private func run(_ urls: [URL], to parent: String, arePicked: Bool) async {
+    private func run(_ urls: [URL], to parent: String, levels: Int, arePicked: Bool) async {
         func removePicked(_ file: URL) { if arePicked { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) } }
         defer { for url in urls { removePicked(url) } }
         guard !Task.isCancelled else { return }
-        let found = await Self.scan(urls)
+        let found = await Self.scan(urls, levels: levels)
         tally.total += found.folders.count + found.files.count + found.unreadable.count - urls.count
         tally.begun += found.unreadable.count
         tally.skipped += found.skipped
+        tally.flattened += found.flattened
         tally.failed += found.unreadable.map { "\($0): It couldn’t be read." }
 
         // The IDs of the folders that exist now, so nothing lands anywhere else when one of them fails.
@@ -161,7 +166,7 @@ import Observation
 
     private func show(_ state: String) { if !isStopping { progress = "Adding \(tally.begun) of \(tally.total)\(state)" } }
 
-    @concurrent private nonisolated static func scan(_ urls: [URL]) async -> FolderScan {
-        FolderScan.scan(urls) { (try? $0.resourceValues(forKeys: [.isPackageKey]))?.isPackage == true }
+    @concurrent private nonisolated static func scan(_ urls: [URL], levels: Int) async -> FolderScan {
+        FolderScan.scan(urls, levels: levels) { (try? $0.resourceValues(forKeys: [.isPackageKey]))?.isPackage == true }
     }
 }

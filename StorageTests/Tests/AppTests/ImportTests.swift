@@ -35,9 +35,9 @@ extension T {
     let a = await device(); let base = try onDisk("Trip/Day 1/Morning/a.txt", "Trip/Day 1/b.txt", "Trip/c.txt", "Trip/Empty/", "Trip/.hidden", "Trip/Tool.app/Contents/x.txt", "loose.txt")
     try FileManager.default.createSymbolicLink(at: base.appending(path: "Trip/link"), withDestinationURL: base.appending(path: "loose.txt"))
     await a.add([base.appending(path: "Trip"), base.appending(path: "loose.txt")], to: "")
-    #expect(paths(a) == ["Trip", "Trip/Day 1", "Trip/Day 1/Morning", "Trip/Day 1/Morning/a.txt", "Trip/Day 1/b.txt", "Trip/Empty", "Trip/c.txt", "loose.txt"])
+    #expect(paths(a) == ["Trip", "Trip/Day 1", "Trip/Day 1/a.txt", "Trip/Day 1/b.txt", "Trip/Empty", "Trip/c.txt", "loose.txt"])
     #expect(try await content(a, try get(a, "a.txt")) == "Trip/Day 1/Morning/a.txt")
-    #expect(a.message == "Added 8. The originals are still where they were.\nSkipped 3 hidden files, links or packages.", "\(a.message ?? "")")
+    #expect(a.message == "Added 7. The originals are still where they were.\nSkipped 3 hidden files, links or packages.\nThe vault has two levels of folders. Files from deeper folders (1) went into the folder above.", "\(a.message ?? "")")
     #expect(a.imports.progress == nil && files().isEmpty && pending == 0)
     let b = await device("b"); #expect(paths(b) == paths(a))
   }
@@ -359,5 +359,15 @@ extension T {
   @Test func twoEqualNamesWhileLocked() async throws {
     let a = await device(); let gate = hold(pieces: true); let (x, y) = (try src("x.txt", "1"), try onDisk("x.txt").appending(path: "x.txt")); let add = Task { await a.add([x, y], to: "") }; try await wait { gate.count == 1 }
     a.lock(); letGo(gate); await add.value; await a.unlock(); #expect(top(a) == ["x 2.txt", "x.txt"])
+  }
+
+  /// The vault has two levels of folders. What lies deeper moves up, also while the vault locks, and equal names stay apart.
+  @Test(arguments: [0, 1, 2]) func deepFoldersMoveUp(level: Int) async throws {
+    let a = await device(); await a.addFolder(named: "d", in: ""); let d = try get(a, "d").id; await a.addFolder(named: "e", in: d); let e = try get(a, "e").id
+    let base = try onDisk("Trip/Japan/Raw/x.txt"); _ = try onDisk("Trip/Japan/x.txt"); a.message = nil; let gate = hold(listings: true)
+    let add = Task { await a.add([base.appending(path: "Trip")], to: ["", d, e][level]) }; if level < 2 { try await wait { gate.count == 1 }; a.lock() }; letGo(gate); await add.value; await a.unlock()
+    let paths = Set(a.tree.exportPlan(a.tree.children(of: "").map(\.id)).map { $0.path.joined(separator: "/") }).subtracting(["d", "d/e"])
+    #expect(paths == [["Trip", "Trip/Japan", "Trip/Japan/x.txt", "Trip/Japan/x 2.txt"], ["d/Trip", "d/Trip/x.txt", "d/Trip/x 2.txt"], ["d/e/x.txt", "d/e/x 2.txt"]][level], "\(paths)")
+    #expect(a.message?.contains("two levels") == true, "\(a.message ?? "nil")")
   }
 }

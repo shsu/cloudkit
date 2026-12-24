@@ -19,6 +19,8 @@ nonisolated enum SortKey: String, CaseIterable { case name, added, size, length 
 /// Everything in the vault except file contents, keyed by CloudKit record name.
 nonisolated struct Tree {
     static let root = ""
+    /// How deep folders can lie. New ones, moves, and imports keep to it. Deeper ones that exist still work.
+    static let levels = 2
     private(set) var items: [String: Item] = [:]
 
     init(_ items: [Item] = []) { for item in items { self.items[item.id] = item } }
@@ -96,6 +98,23 @@ nonisolated struct Tree {
         return names.reversed()
     }
 
+    /// 0 for the top, and 1 for a folder there. One that isn't in the list counts as a folder at the top.
+    func depth(of folder: String) -> Int {
+        var (depth, next) = (0, folder)
+        while next != Self.root, depth <= items.count {
+            depth += 1
+            next = items[next].map(shownIn) ?? Self.root
+        }
+        return depth
+    }
+
+    /// Whether these items hold too many levels of folders to go in there.
+    func isTooDeep(_ ids: Set<String>, in folder: String) -> Bool {
+        func height(_ item: Item) -> Int { item.isFolder ? 1 + (children(of: item.id).map(height).max() ?? 0) : 0 }
+        let height = ids.compactMap { items[$0].map(height) }.max() ?? 0
+        return height > 0 && depth(of: folder) + height > Self.levels
+    }
+
     /// Usually its folder. The top if another device deleted that folder, or if two devices moved folders into each other.
     private func shownIn(_ item: Item) -> String {
         items[item.parent] == nil || isInLoop(item) ? Self.root : item.parent
@@ -123,7 +142,7 @@ nonisolated struct Tree {
                 return [(item.id, path)] + walk(item.id, path)
             }
         }
-        return ([(Self.root, "Vault")] + walk(Self.root, "")).filter { $0.id != current }
+        return ([(Self.root, "Vault")] + walk(Self.root, "")).filter { $0.id != current && !isTooDeep(ids, in: $0.id) }
     }
 
     /// The trash still takes up iCloud storage, so it counts.

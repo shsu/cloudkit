@@ -32,8 +32,8 @@ import Testing
         for path in ["Trip/Day 1/Morning/a.mp4", "Trip/Day 1/b.mp4", "Trip/c.mp4", "loose.txt"] { try file(path) }
         try FileManager.default.createDirectory(at: base.appending(path: "Trip/Empty"), withIntermediateDirectories: false)
         let found = scan("Trip", "loose.txt")
-        #expect(found.folders == [["Trip"], ["Trip", "Day 1"], ["Trip", "Day 1", "Morning"], ["Trip", "Empty"]])
-        #expect(paths(found) == ["Trip/Day 1/Morning/a.mp4", "Trip/Day 1/b.mp4", "Trip/c.mp4", "loose.txt"])
+        #expect(found.folders == [["Trip"], ["Trip", "Day 1"], ["Trip", "Empty"]])
+        #expect(paths(found) == ["Trip/Day 1/a.mp4", "Trip/Day 1/b.mp4", "Trip/c.mp4", "loose.txt"], "the third level moves up")
         #expect(found.skipped == 0 && found.unreadable.isEmpty)
         #expect(try found.files.map { try Data(contentsOf: $0.url) } == Array(repeating: Data("x".utf8), count: 4))
     }

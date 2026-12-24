@@ -68,9 +68,11 @@ private func item(
     ])
 
     @Test func movesOnlyToFoldersThatMakeSense() {
-        #expect(nested.moveTargets(for: ["a"]).map(\.path) == ["C"], "not into itself, its own subfolder, the trash, or where it already is")
+        #expect(nested.moveTargets(for: ["a"]).isEmpty, "it holds a folder, so C would get a third level")
+        #expect(nested.moveTargets(for: ["c"]).map(\.path) == ["A"], "not into itself, the trash, where it already is, or a second level")
+        #expect(nested.moveTargets(for: ["b"]).map(\.path) == ["Vault", "C"])
         #expect(nested.moveTargets(for: ["1"]).map(\.path) == ["Vault", "A / B", "C"])
-        #expect(nested.moveTargets(for: ["1", "c"]).map(\.path) == ["Vault", "A", "A / B"])
+        #expect(nested.moveTargets(for: ["1", "c"]).map(\.path) == ["Vault", "A"])
     }
 
     /// Two devices can each move one folder into the other before they sync.

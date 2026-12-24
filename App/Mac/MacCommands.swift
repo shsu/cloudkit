@@ -19,7 +19,7 @@ import SwiftUI
 
     /// The place to highlight in the sidebar.
     var place: Route? {
-        get { path.first ?? .folder(Tree.root) }
+        get { route }
         set { if let newValue { path = newValue == .folder(Tree.root) ? [] : [newValue] } }  // a click beside the rows changes nothing
     }
 }
@@ -33,11 +33,12 @@ struct MacCommands: Commands {
     /// The browser is on screen, and no player or photo covers it.
     private var isBrowsing: Bool { browser != nil && model.viewing == nil }
     private var isInFolder: Bool { isBrowsing && browser?.isFolder == true }
+    private var hasRoomForFolder: Bool { if isInFolder, case .folder(let id) = browser?.route { model.tree.depth(of: id) < Tree.levels } else { false } }
     private var isInGrid: Bool { isBrowsing && browser?.route != .trash }
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {  // one window only
-            Button("New Folder…") { browser?.request = .newFolder }.keyboardShortcut("n", modifiers: [.command, .shift]).disabled(!isInFolder)
+            Button("New Folder…") { browser?.request = .newFolder }.keyboardShortcut("n", modifiers: [.command, .shift]).disabled(!hasRoomForFolder)
             Divider()
             Button("Add Photos and Videos…") { browser?.request = .addPhotos }.disabled(!isInFolder || model.activity != nil)
             Button("Add Files and Folders…") { browser?.request = .addFiles }.keyboardShortcut("o").disabled(!isInFolder || model.activity != nil)
