@@ -12,6 +12,8 @@ nonisolated struct Item: Identifiable, Hashable, Sendable {
     var info: MediaInfo?
 }
 
+nonisolated enum SortKey: String, CaseIterable { case name, added, size, length }
+
 /// Everything in the vault except file contents, keyed by CloudKit record name.
 nonisolated struct Tree {
     static let root = ""
@@ -22,14 +24,66 @@ nonisolated struct Tree {
     mutating func put(_ item: Item) { items[item.id] = item }
     mutating func remove(_ id: String) { items[id] = nil }
 
-    func children(of folder: String) -> [Item] {
-        items.values
-            .filter { $0.trashed == nil && shownIn($0) == folder }
-            .sorted {
-                if $0.isFolder != $1.isFolder { return $0.isFolder }
-                let order = $0.name.localizedStandardCompare($1.name)
-                return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
+    func children(of folder: String, by key: SortKey = .name, descending: Bool = false) -> [Item] {
+        Self.sorted(items.values.filter { $0.trashed == nil && shownIn($0) == folder }, by: key, descending: descending)
+    }
+
+    /// Items anywhere in the vault whose name contains the text, each with the path of its folder.
+    func search(_ text: String, by key: SortKey, descending: Bool) -> [(item: Item, path: String)] {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return [] }
+        let found = Self.sorted(items.values.filter { $0.name.localizedStandardContains(text) }, by: key, descending: descending)
+        return found.compactMap { item in
+            foldersAbove(item).map { (item, $0.isEmpty ? "Vault" : $0.joined(separator: " / ")) }
+        }
+    }
+
+    /// Partly watched items with the seconds left, most recent first.
+    func continueWatching(_ positions: [String: Position]) -> [(item: Item, left: Double)] {
+        let recent = positions.sorted { $0.value.saved == $1.value.saved ? $0.key < $1.key : $0.value.saved > $1.value.saved }
+        let found = recent.lazy.compactMap { id, position -> (item: Item, left: Double)? in
+            guard position.duration > 0, let resume = position.resume, let item = items[id], foldersAbove(item) != nil else { return nil }
+            return (item, position.duration - resume)
+        }
+        return Array(found.prefix(10))
+    }
+
+    /// Folders first. Items without a value for the key go last in both directions, and equal ones stay in order of name.
+    private static func sorted(_ items: [Item], by key: SortKey, descending: Bool) -> [Item] {
+        func value(_ item: Item) -> Double? {
+            switch key {
+            case .name: nil
+            case .added: item.added.timeIntervalSinceReferenceDate
+            case .size: item.isFolder ? nil : Double(item.size)
+            case .length: item.isFolder ? nil : item.info?.duration.flatMap { $0.isFinite ? $0 : nil }
             }
+        }
+        return items.sorted {
+            if $0.isFolder != $1.isFolder { return $0.isFolder }
+            let (first, second) = (value($0), value($1))
+            if first != second {
+                guard let first else { return false }
+                guard let second else { return true }
+                return descending ? first > second : first < second
+            }
+            let order = $0.name.localizedStandardCompare($1.name)
+            if order == .orderedSame { return $0.id < $1.id }
+            return order == (key == .name && descending ? .orderedDescending : .orderedAscending)
+        }
+    }
+
+    /// The names of the folders that an item is shown in, from the top down. Nil if the item or one of them is in the trash.
+    private func foldersAbove(_ item: Item) -> [String]? {
+        guard item.trashed == nil else { return nil }
+        var names: [String] = []
+        var seen: Set<String> = [item.id]
+        var next = shownIn(item)
+        while let folder = items[next] {
+            guard folder.trashed == nil, seen.insert(next).inserted else { return nil }
+            names.append(folder.name)
+            next = shownIn(folder)
+        }
+        return names.reversed()
     }
 
     /// Usually its folder. The top if another device deleted that folder, or if two devices moved folders into each other.
@@ -112,7 +166,7 @@ nonisolated struct Tree {
     }
 
     /// Compares without case, like the default Mac file system.
-    private static func freeName(_ name: String, avoiding used: Set<String>) -> String {
+    static func freeName(_ name: String, avoiding used: Set<String>) -> String {
         guard used.contains(name.lowercased()) else { return name }
         let ext = (name as NSString).pathExtension
         let base = ext.isEmpty ? name : (name as NSString).deletingPathExtension
