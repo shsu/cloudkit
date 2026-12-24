@@ -232,7 +232,12 @@ import Observation
     func add(_ urls: [URL], to parent: String) async { await imports.add(urls, to: parent) }
 
     /// Adds copies that the photo picker made, and removes them. `missing` counts the ones that it couldn't make.
-    func addPicked(_ files: [URL], missing: Int = 0, to parent: String) async { await imports.add(files, to: parent, arePicked: true, missing: missing) }
+    func addPicked(_ files: [URL], missing: Int = 0, to parent: String) async { await addPicked(files.count + missing, to: parent) { files } }
+
+    /// The same for copies that still have to be made. The import's line shows from the start, and a cancel reaches `copies` as well.
+    func addPicked(_ count: Int, to parent: String, copies: @escaping () async -> [URL]) async {
+        await imports.add(count, to: parent, arePicked: true, files: copies)
+    }
 
     private func importEnded(_ summary: String, failed: String?) {
         imported = [imported, summary].compactMap(\.self).joined(separator: "\n\n")

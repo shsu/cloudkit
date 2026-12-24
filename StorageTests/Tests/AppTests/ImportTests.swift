@@ -210,7 +210,7 @@ extension T {
   }
   /// The reply to the listing got lost. The owner deletes the file before the next try, or while that one is on its way.
   @Test(arguments: [false, true]) func aRetryBringsNothingBack(isOnItsWay: Bool) async throws {
-    let a = await device(); a.store.retryDelay = .milliseconds(isOnItsWay ? 5 : 700); let f = try bigFile(); let gate = Gate(); let db = db; db.loseReply = true
+    let a = await device(); a.store.retryDelay = .milliseconds(isOnItsWay ? 5 : 2000); let f = try bigFile(); let gate = Gate(); let db = db; db.loseReply = true
     if isOnItsWay { db.onSave = { if !$0.contains("."), !db.loseReply { db.onSave = nil; _ = await gate.wait() } } }; let add = Task { await a.add([f], to: "") }
     try await wait { isOnItsWay ? gate.count == 1 : db.count("Items") == 1 }; await a.refresh(); let x = try get(a, "x.txt"); await a.moveToTrash(x); await a.deleteForever(x); #expect(db.count("Items") == 0 && db.count("Pieces") == 0)
     gate.release(); await add.value; #expect(db.count("Items") == 0 && a.tree.items.isEmpty && a.message == "Not added:\nx.txt: It was deleted.", "\(a.message ?? "")"); await a.refresh(); #expect(a.tree.items.isEmpty && pending == 0)
@@ -247,6 +247,34 @@ extension T {
     let a = await device(); let gate = hold(pieces: true); let (x, y, z) = (try bigFile(), try src("y.txt", "1"), try src("z.txt", "1")); let add = Task { await a.add([x], to: "") }; try await wait { gate.count == 1 }
     let queued = Task { await a.add([y], to: "") }; try await settle(); a.imports.cancel(); let later = Task { await a.add([z], to: "") }; try await settle(); letGo(gate); await add.value; await queued.value; await later.value
     #expect(top(a) == ["z.txt"] && a.message == "Cancelled. Added 1 of 3.", "\(a.message ?? "")")
+  }
+  @Test func aLateCallbackLeavesStoppingOnScreen() async throws {
+    let a = await device(); a.store.retryDelay = .milliseconds(5); let gate = hold(listings: true); let (x, y) = (try src("x.txt", "1"), try src("y.txt", "1")); let add = Task { await a.add([x, y], to: "") }; try await wait { gate.count == 1 }
+    a.imports.cancel(); db.offline = true; let tries = db.saveTimes.count; letGo(gate); try await wait { db.saveTimes.count > tries + 1 }; #expect(a.imports.progress == "Stopping…"); db.offline = false; await add.value; #expect(a.message == "Cancelled. Added 1 of 2.")
+  }
+  /// The cancel came too late for the first file, and the second one was added after it.
+  @Test func aCancelThatStoppedNothingIsNotInTheSummary() async throws {
+    let a = await device(); let gate = hold(listings: true); let (x, z) = (try src("x.txt", "1"), try src("z.txt", "1")); let add = Task { await a.add([x], to: "") }; try await wait { gate.count == 1 }
+    a.imports.cancel(); let later = Task { await a.add([z], to: "") }; try await settle(); letGo(gate); await add.value; await later.value; #expect(top(a) == ["x.txt", "z.txt"] && a.message == "Added 2. The originals are still where they were.", "\(a.message ?? "")")
+  }
+
+  // MARK: Copies from Photos
+
+  /// The copies can take minutes, so the line shows from the start, through a lock and an unlock too.
+  @Test func theLineShowsWhilePhotosAreCopied() async throws {
+    let a = await device(); let gate = Gate(); let x = try onDisk("Picked/x.txt").appending(path: "Picked/x.txt"); let add = Task { await a.addPicked(2, to: "") { _ = await gate.wait(); return [x] } }
+    try await wait { gate.count == 1 }; #expect(a.imports.progress == "Preparing…"); a.lock(); #expect(a.imports.progress == "Preparing…" && showsNoName(a)); await a.unlock(pin: "123456"); #expect(a.imports.progress == "Preparing…")
+    gate.release(); await add.value; #expect(top(a) == ["x.txt"] && a.imports.progress == nil && a.message?.contains("1 couldn’t be read from Photos.") == true, "\(a.message ?? "")")
+  }
+  /// The cancel ended the import before them, but not the copying.
+  @Test func theLineShowsWhilePhotosAreCopiedAfterACancel() async throws {
+    let a = await device(); let (saves, copies) = (hold(listings: true), Gate()); let (x, y, z) = (try src("x.txt", "1"), try src("y.txt", "1"), try onDisk("Picked/z.txt").appending(path: "Picked/z.txt")); let add = Task { await a.add([x, y], to: "") }
+    try await wait { saves.count == 1 }; a.imports.cancel(); let photos = Task { await a.addPicked(1, to: "") { _ = await copies.wait(); return [z] } }; try await wait { copies.count == 1 }; #expect(a.imports.progress == "Stopping…")
+    letGo(saves); await add.value; #expect(a.imports.progress == "Preparing…"); copies.release(); await photos.value; #expect(top(a) == ["x.txt", "z.txt"] && a.message == "Cancelled. Added 2 of 3.", "\(a.message ?? "")")
+  }
+  @Test func cancelWhilePhotosAreCopiedAddsNothing() async throws {
+    let a = await device(); let gate = Gate(); let x = try onDisk("Picked/x.txt").appending(path: "Picked/x.txt"); let add = Task { await a.addPicked(3, to: "") { _ = await gate.wait(); return [x] } }; try await wait { gate.count == 1 }
+    a.imports.cancel(); #expect(a.imports.progress == "Stopping…"); gate.release(); await add.value; #expect(a.tree.items.isEmpty && a.message == "Cancelled. Added 0 of 3." && !FileManager.default.fileExists(atPath: x.path), "\(a.message ?? "")")
   }
 
   // MARK: Summary and lock

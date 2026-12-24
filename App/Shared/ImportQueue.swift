@@ -16,12 +16,13 @@ import Observation
         /// Photos and videos that the photo picker couldn't hand over.
         var missing = 0
         var failed: [String] = []
-        var isCancelled = false
     }
 
     @ObservationIgnored private let store: CloudStore
     @ObservationIgnored private let folder: URL
     @ObservationIgnored private var tally = Tally()
+    /// From a cancel until the work that it stopped has ended. A listing that goes on can still report its progress.
+    @ObservationIgnored private var isStopping = false
     /// The work that isn't done yet, in order. Each task waits for the one before it, so only the first one runs.
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
     #if os(macOS)
@@ -30,20 +31,29 @@ import Observation
 
     init(store: CloudStore, folder: URL) { (self.store, self.folder) = (store, folder) }
 
-    /// Joins the queue, and returns when these files and folders are done. The queue removes picked files, each in its own folder, after use.
-    func add(_ urls: [URL], to parent: String, arePicked: Bool = false, missing: Int = 0) async {
+    /// Joins the queue, and returns when these files and folders are done.
+    func add(_ urls: [URL], to parent: String) async {
         let scoped = urls.filter { $0.startAccessingSecurityScopedResource() }
+        await add(urls.count, to: parent, arePicked: false) { urls }
+        for url in scoped { url.stopAccessingSecurityScopedResource() }
+    }
+
+    /// `files` starts at once, even behind other work. The queue removes picked files, each in its own folder, after use.
+    func add(_ count: Int, to parent: String, arePicked: Bool, files: @escaping () async -> [URL]) async {
         if tasks.isEmpty { begin() }
-        tally.total += urls.count + missing
-        tally.begun += missing
-        tally.missing += missing
+        tally.total += count
         let previous = tasks.last
         let task = Task {
+            let urls = await files()
+            if !Task.isCancelled {
+                tally.begun += count - urls.count
+                tally.missing += count - urls.count
+            }
             await previous?.value
             await run(urls, to: parent, arePicked: arePicked)
-            for url in scoped { url.stopAccessingSecurityScopedResource() }
             tasks.removeFirst()
-            if tasks.isEmpty { end() }
+            guard let next = tasks.first else { return end() }
+            if !next.isCancelled { (isStopping, progress) = (false, "Preparing…") }  // it may still be copying
         }
         tasks.append(task)
         await task.value
@@ -53,12 +63,12 @@ import Observation
     func cancel() {
         guard !tasks.isEmpty else { return }
         for task in tasks { task.cancel() }
-        tally.isCancelled = true
+        isStopping = true
         progress = "Stopping…"
     }
 
     private func begin() {
-        tally = Tally()
+        (tally, isStopping) = (Tally(), false)
         progress = "Preparing…"
         store.rememberNames()
         #if os(macOS)
@@ -75,9 +85,11 @@ import Observation
         #endif
         let (failed, total) = (tally.failed.count + tally.missing, tally.total)
         var lines: [String] = []
-        if tally.isCancelled { lines.append("Cancelled. Added \(tally.added) of \(tally.total).") }
+        // A cancel can come too late to stop anything.
+        let isCancelled = tally.added + failed < total
+        if isCancelled { lines.append("Cancelled. Added \(tally.added) of \(tally.total).") }
         if !tally.failed.isEmpty { lines += ["Not added:"] + tally.failed }
-        if !tally.isCancelled, tally.failed.isEmpty, tally.added > 0 { lines.append("Added \(tally.added). The originals are still where they were.") }
+        if !isCancelled, tally.failed.isEmpty, tally.added > 0 { lines.append("Added \(tally.added). The originals are still where they were.") }
         if tally.missing > 0 { lines.append("\(tally.missing) couldn’t be read from Photos.") }
         if tally.skipped > 0 { lines.append("Skipped \(tally.skipped) hidden files, links or packages.") }
         tally = Tally()  // it holds names
@@ -141,7 +153,7 @@ import Observation
         }
     }
 
-    private func show(_ state: String) { progress = "Adding \(tally.begun) of \(tally.total)\(state)" }
+    private func show(_ state: String) { if !isStopping { progress = "Adding \(tally.begun) of \(tally.total)\(state)" } }
 
     @concurrent private nonisolated static func scan(_ urls: [URL]) async -> FolderScan {
         FolderScan.scan(urls) { (try? $0.resourceValues(forKeys: [.isPackageKey]))?.isPackage == true }

@@ -248,9 +248,13 @@ private struct FolderView: View {
     }
 
     private func addPhotos(_ items: [PhotosPickerItem]) async {
-        var files: [URL] = []
-        for item in items { if let media = try? await item.loadTransferable(type: PickedMedia.self) { files.append(media.file) } }
-        await model.addPicked(files, missing: items.count - files.count, to: id)
+        await model.addPicked(items.count, to: id) {
+            var files: [URL] = []
+            for item in items where !Task.isCancelled {
+                if let media = try? await item.loadTransferable(type: PickedMedia.self) { files.append(media.file) }
+            }
+            return files
+        }
     }
 
     private func export(_ ids: [String]) { (pick, picking) = (.export(ids), true) }
