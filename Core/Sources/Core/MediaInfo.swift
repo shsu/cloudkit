@@ -41,6 +41,12 @@ nonisolated func lengthText(_ seconds: Double) -> String {
     return hours > 0 ? String(format: "%d:%02d:%02d", hours, minutes, rest) : String(format: "%d:%02d", minutes, rest)
 }
 
+nonisolated func leftText(_ seconds: Double) -> String {
+    let minutes = Int(seconds / 60)
+    if minutes < 1 { return "Less than 1 min left" }
+    return minutes < 60 ? "\(minutes) min left" : "\(minutes / 60) h \(minutes % 60) min left"
+}
+
 /// Where to start again, or nil for the beginning. The last 5% usually means credits or finished.
 nonisolated func resumePoint(stopped: Double, duration: Double) -> Double? {
     guard stopped.isFinite, stopped >= 10 else { return nil }

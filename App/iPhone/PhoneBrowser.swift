@@ -116,6 +116,4 @@ private struct ContinueWatching: View {
         .contentShape(.rect)
         .task { await model.wantThumbnail(item) }
     }
-
-    private func leftText(_ seconds: Double) -> String { seconds < 60 ? "Less than 1 min left" : "\(Int(seconds / 60)) min left" }
 }
