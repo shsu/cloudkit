@@ -11,6 +11,10 @@ import Observation
     /// Runs when the queue is empty, with a summary that can hold names, and with a line without names if something failed.
     @ObservationIgnored var onEnd: (_ summary: String, _ failed: String?) -> Void = { _, _ in }
 
+    /// In the app's folder for readable files, while the queue has work. `PickedMedia` puts its copies there.
+    /// The system can go on with a copy after a cancel. It fails once this folder is gone, or goes away with the next import.
+    nonisolated static let pickedFolder = "Picked"
+
     private struct Tally {
         var total = 0, begun = 0, added = 0, skipped = 0
         /// Photos and videos that the photo picker couldn't hand over.
@@ -70,6 +74,7 @@ import Observation
     private func begin() {
         (tally, isStopping) = (Tally(), false)
         progress = "Preparing…"
+        try? FileManager.default.createDirectory(at: folder.appending(path: Self.pickedFolder), withIntermediateDirectories: true)
         store.rememberNames()
         #if os(macOS)
             awake = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Adding files to the vault")
@@ -78,6 +83,7 @@ import Observation
 
     private func end() {
         progress = nil
+        try? FileManager.default.removeItem(at: folder.appending(path: Self.pickedFolder))
         store.forgetNames()
         #if os(macOS)
             if let awake { ProcessInfo.processInfo.endActivity(awake) }

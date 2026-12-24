@@ -305,6 +305,24 @@ extension T {
     let a = await device(); let gate = Gate(); let x = try onDisk("Picked/x.txt").appending(path: "Picked/x.txt"); let add = Task { await a.addPicked(3, to: "") { _ = await gate.wait(); return [x] } }; try await wait { gate.count == 1 }
     a.imports.cancel(); #expect(a.imports.progress == "Stopping…"); gate.release(); await add.value; #expect(a.tree.items.isEmpty && a.message == "Cancelled. Added 0 of 3." && !FileManager.default.fileExists(atPath: x.path), "\(a.message ?? "")")
   }
+  /// Does what `PickedMedia` does. The queue makes the folder that holds the copies.
+  func pick(_ name: String) throws -> URL {
+    let own = dir.appending(path: "a/Picked/\(UUID().uuidString)"); try FileManager.default.createDirectory(at: own, withIntermediateDirectories: false)
+    let copy = own.appending(path: name); try Data("photo".utf8).write(to: copy); return copy
+  }
+  /// The system can still copy a photo after the cancel, and then nobody gets the file. It can even start after the import has ended.
+  @Test func aCancelLeavesNoReadablePhoto() async throws {
+    let a = await device(); await a.add([try src("old.txt", "old")], to: ""); await a.show(try get(a, "old.txt")); let open = try #require(a.preview); #expect(cached().count == 1); let gate = Gate(); var late: URL?
+    let add = Task { await a.addPicked(1, to: "") { _ = await gate.wait(); late = try? self.pick("late.txt"); return [] } }; try await wait { gate.count == 1 }; a.imports.cancel(); gate.release(); await add.value
+    #expect(late != nil && files().count == 1, "\(files())"); #expect(throws: (any Error).self, "nothing takes a copy now") { try self.pick("later.txt") }
+    #expect(FileManager.default.fileExists(atPath: open.path) && cached().count == 1, "the open file and the cache stay")
+  }
+  /// One joins the queue before the cancelled import ends, and one starts right after it.
+  @Test func photosPickedAfterACancelKeepTheirCopies() async throws {
+    let a = await device(); let (first, second) = (Gate(), Gate()); let add = Task { await a.addPicked(1, to: "") { _ = await first.wait(); return [] } }; try await wait { first.count == 1 }; a.imports.cancel()
+    let next = Task { await a.addPicked(1, to: "") { let copy = try? self.pick("y.txt"); _ = await second.wait(); return [copy].compactMap(\.self) } }; try await wait { second.count == 1 }; first.release(); await add.value; second.release(); await next.value
+    await a.addPicked(1, to: "") { [try? self.pick("z.txt")].compactMap(\.self) }; #expect(top(a) == ["y.txt", "z.txt"] && files().isEmpty, "\(a.message ?? "")")
+  }
 
   // MARK: Summary and lock
 

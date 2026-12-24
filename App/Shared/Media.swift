@@ -147,8 +147,9 @@ nonisolated struct PickedMedia: Transferable {
 
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(importedContentType: .item) { received in
-            let folder = URL.temporaryDirectory.appending(path: "Vault/Picked-\(UUID().uuidString)")
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let folder = URL.temporaryDirectory.appending(path: "Vault/\(ImportQueue.pickedFolder)/\(UUID().uuidString)")
+            // Fails if the import has ended. Nothing would delete the copy then.
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
             let copy = folder.appending(path: received.file.lastPathComponent)
             try FileManager.default.copyItem(at: received.file, to: copy)
             return PickedMedia(file: copy)
