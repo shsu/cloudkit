@@ -24,37 +24,23 @@ struct BrowserView: View {
     }
 
     private func folder(_ id: String) -> some View {
-        let items = model.tree.children(of: id)
-        return ScrollView {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 12)], spacing: 16) {
-                ForEach(items) { item in
-                    cell(item)
+        FolderGrid(model: model, folder: id, hint: id == Tree.root ? Text("Add files on your Mac") : nil, cell: cell)
+            .toolbar {
+                Menu("More", systemImage: "ellipsis.circle") {
+                    Button("Refresh") { Task { await model.refresh() } }
+                    ClearCacheButton(model: model)
+                    Text("Storage: \(model.tree.usage.bytes.formatted(.byteCount(style: .file))) in \(model.tree.usage.files) files")
                 }
+                Button("Lock", systemImage: "lock") { model.lock() }
             }
-            .padding()
-        }
-        .overlay {
-            if items.isEmpty, model.activity == nil {
-                ContentUnavailableView("No Files", systemImage: "folder", description: id == Tree.root ? Text("Add files on your Mac") : nil)
-            }
-        }
-        .navigationTitle(model.tree.items[id]?.name ?? "Vault")
-        .refreshable { await model.refresh() }
-        .toolbar {
-            Menu("More", systemImage: "ellipsis.circle") {
-                Button("Refresh") { Task { await model.refresh() } }
-                Text("Storage: \(model.tree.usage.bytes.formatted(.byteCount(style: .file))) in \(model.tree.usage.files) files")
-            }
-            Button("Lock", systemImage: "lock") { model.lock() }
-        }
     }
 
-    @ViewBuilder private func cell(_ item: Item) -> some View {
+    @ViewBuilder private func cell(_ item: Item, _ folderPath: String?) -> some View {
         // Folders, photos and recordings open while something else opens. Other files wait, because both use the same progress line.
         let button = Button {
             if item.isFolder { path.append(item.id) } else { Task { await model.show(item) } }
         } label: {
-            ItemCell(model: model, item: item)
+            ItemCell(model: model, item: item, path: folderPath)
         }
         .buttonStyle(.plain)
         .disabled(model.activity != nil && item.media == nil && !item.isFolder)
