@@ -195,6 +195,27 @@ extension T {
     let a = await device(); db.failSaves = [CKError(.quotaExceeded)]; await a.addFolder(named: "Trip", in: ""); #expect(top(a).isEmpty); await a.addFolder(named: "Trip", in: ""); #expect(top(a) == ["Trip"])
   }
 
+  // MARK: Deleted during an import
+
+  /// The folder goes while the first file uploads, or while the listing of that file is on its way.
+  @Test(arguments: [false, true]) func nothingLandsAtTheTopWhenTheFolderIsDeleted(isListing: Bool) async throws {
+    let a = await device(); await a.addFolder(named: "d", in: ""); let d = try get(a, "d"); let (x, y) = (try src("x.txt", "1"), try src("y.x.txt", "2")); let gate = hold(pieces: !isListing, listings: isListing)
+    let add = Task { await a.add([x, y], to: d.id) }; try await wait { gate.count == 1 }; db.onSave = nil; await a.moveToTrash(d); await a.deleteForever(d); #expect(a.tree.items.isEmpty); letGo(gate); await add.value
+    #expect(a.message == "Not added:\nx.txt: Its folder was deleted.\ny.x.txt: Its folder was deleted.", "\(a.message ?? "")"); await a.refresh(); #expect(db.count("Items") == 0 && db.count("Pieces") == 0 && pending == 0 && a.tree.items.isEmpty, "\(top(a))")
+  }
+  /// The files stay with their folder, so they go when it is deleted.
+  @Test func aFolderInTheTrashStillTakesItsFiles() async throws {
+    let a = await device(); await a.addFolder(named: "d", in: ""); let d = try get(a, "d"); let x = try src("x.txt", "1"); let gate = hold(pieces: true); let add = Task { await a.add([x], to: d.id) }; try await wait { gate.count == 1 }
+    await a.moveToTrash(d); letGo(gate); await add.value; #expect(top(a).isEmpty && a.message?.hasPrefix("Added 1.") == true); await a.restore(d); #expect(paths(a) == ["d", "d/x.txt"])
+  }
+  /// The reply to the listing got lost. The owner deletes the file before the next try, or while that one is on its way.
+  @Test(arguments: [false, true]) func aRetryBringsNothingBack(isOnItsWay: Bool) async throws {
+    let a = await device(); a.store.retryDelay = .milliseconds(isOnItsWay ? 5 : 700); let f = try bigFile(); let gate = Gate(); let db = db; db.loseReply = true
+    if isOnItsWay { db.onSave = { if !$0.contains("."), !db.loseReply { db.onSave = nil; _ = await gate.wait() } } }; let add = Task { await a.add([f], to: "") }
+    try await wait { isOnItsWay ? gate.count == 1 : db.count("Items") == 1 }; await a.refresh(); let x = try get(a, "x.txt"); await a.moveToTrash(x); await a.deleteForever(x); #expect(db.count("Items") == 0 && db.count("Pieces") == 0)
+    gate.release(); await add.value; #expect(db.count("Items") == 0 && a.tree.items.isEmpty && a.message == "Not added:\nx.txt: It was deleted.", "\(a.message ?? "")"); await a.refresh(); #expect(a.tree.items.isEmpty && pending == 0)
+  }
+
   // MARK: Cancel
 
   /// The first file is 10 pieces, so 3 batches.

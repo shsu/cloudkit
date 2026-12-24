@@ -111,6 +111,8 @@ enum VaultError: LocalizedError {
     @ObservationIgnored private var remembersAll = false
     /// The names in each folder, in lowercase, that saves on their way have chosen. They aren't in `tree` yet.
     @ObservationIgnored private var saving: [String: Set<String>] = [:]
+    /// The IDs of what was deleted forever, until the import that runs or the next one ends.
+    @ObservationIgnored private var deleted: Set<String> = []
     let positions: Positions
 
     init(
@@ -229,6 +231,7 @@ enum VaultError: LocalizedError {
             let ids = pieceIDs(id, count: pieces.count)
             for start in stride(from: 0, to: pieces.count, by: 4) {
                 try Task.checkCancellation()
+                try checkDeleted(id, in: folder)
                 let batch = start..<min(start + 4, pieces.count)
                 let files = batch.map { scratch.appending(path: "\($0).piece") }
                 defer { for file in files { try? FileManager.default.removeItem(at: file) } }
@@ -263,15 +266,27 @@ enum VaultError: LocalizedError {
         try await withFreeName(name, in: folder, forImport: true) { free in
             record.encryptedValues["name"] = free
             try await Task {
-                var saved = try await upload([record], waiting: waiting).first
                 let id = record.recordID.recordName
+                var saved = try await upload([record], waiting: waiting).first
+                do { try checkDeleted(id, in: folder) } catch {
+                    // Deleted while the listing was on its way. The next refresh cleans up the pieces.
+                    try await retrying(waiting: waiting) { try await delete([record.recordID]) }
+                    drop(id)
+                    throw error
+                }
                 Self.pendingUploads[id] = nil
                 // Only the confirmation got lost. If this fails too, the next refresh lists the file.
                 if saved == nil { saved = try? await database.record(for: record.recordID) }
                 // The upload may have begun before a lock and an unlock. A refresh since then can already hold a newer version.
-                if let saved, !isLocked, records[id] == nil { keep(saved) }
+                if let saved, !isLocked, records[id] == nil, !deleted.contains(id) { keep(saved) }
             }.value
         }
+    }
+
+    /// An import must not bring back a file, and a file whose folder is gone would show up at the top.
+    private func checkDeleted(_ id: String, in folder: String) throws {
+        if deleted.contains(id) { throw VaultError.cloud("It was deleted.") }
+        if deleted.contains(folder) { throw VaultError.cloud("Its folder was deleted.") }
     }
 
     /// Reads the names in iCloud from the start. They never go into `tree`, because the vault can be locked.
@@ -298,6 +313,7 @@ enum VaultError: LocalizedError {
     /// Returns the records that iCloud confirmed now.
     private func upload(_ new: [CKRecord], waiting: () -> Void) async throws -> [CKRecord] {
         try await retrying(waiting: waiting) {
+            for record in new { try checkDeleted(record.recordID.recordName, in: record["parent"] as? String ?? Tree.root) }
             let results = try await saveResults(new)
             var arrived = false
             var errors: [any Error] = []
@@ -408,12 +424,16 @@ enum VaultError: LocalizedError {
             guard let top = tree.items[id] else { return }
             guard top.trashed != nil else { throw .changedElsewhere }
             guard let item = tree.subtree(of: id).first.flatMap({ tree.items[$0] }) else { return }
+            deleted.insert(item.id)  // from now on, an import adds nothing to it
             do {
                 // Contents first. If this stops halfway, the item is still listed and can be deleted again.
                 try await delete(pieceIDs(item.id, count: item.isFolder ? 0 : Pieces(fileSize: item.size, pieceSize: item.pieceSize).count))
                 if !item.isFolder { positions.delete(item.id) }
                 try await delete([CKRecord.ID(recordName: item.id, zoneID: zone.zoneID)])
-            } catch { throw VaultError(error) }
+            } catch {
+                deleted.remove(item.id)
+                throw VaultError(error)
+            }
             guard mine == generation else { return }
             drop(item.id)
             if item.id == id { return }
@@ -634,7 +654,7 @@ enum VaultError: LocalizedError {
         remember(tree)
     }
 
-    func forgetNames() { remembered = nil }
+    func forgetNames() { (remembered, deleted) = (nil, []) }
 
     private func remember(_ list: Tree) {
         for item in list.items.values where item.trashed == nil { remembered?[item.parent, default: []].insert(item.name.lowercased()) }
@@ -714,5 +734,6 @@ enum VaultError: LocalizedError {
     private func drop(_ id: String) {
         records[id] = nil
         tree.remove(id)
+        deleted.insert(id)
     }
 }
