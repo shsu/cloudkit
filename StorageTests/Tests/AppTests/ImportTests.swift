@@ -148,6 +148,53 @@ extension T {
     a.lock(); letGo(gate); await add.value; await folder.value; await a.unlock(pin: "123456"); #expect(paths(a) == ["Trip", "Trip 2", "Trip 2/a.x.txt", "x.txt"])
   }
 
+  // MARK: An import that starts without the whole list
+
+  /// The photo picker can finish after the lock. The names come from iCloud then, page by page, and the import waits for a connection like an upload.
+  @Test(arguments: [false, true]) func pickedFilesThatComeAfterALockAvoidTakenNames(isOffline: Bool) async throws {
+    let a = await device(); await a.add([try src("1.txt", "1"), try src("2.txt", "1"), try src("x.txt", "old")], to: ""); await a.refresh(); a.message = nil; a.lock(); a.store.retryDelay = .milliseconds(5); var asked = 0
+    if isOffline { db.onChanges = { zone in if zone == "Items" { try await MainActor.run { asked += 1; if asked == 2 { throw CKError(.networkFailure) } } } } }
+    await a.addPicked([try onDisk("Picked/x.txt").appending(path: "Picked/x.txt")], to: ""); #expect(showsNoName(a) && a.message == nil && (!isOffline || asked == 3))
+    db.onChanges = nil; await a.unlock(pin: "123456"); #expect(top(a) == ["1.txt", "2.txt", "x 2.txt", "x.txt"], "\(top(a))"); #expect(try await content(a, try get(a, "x.txt")) == "old")
+  }
+  @Test func aFolderDroppedDuringTheFirstRefreshGetsAFreeName() async throws {
+    let a = await device(); await a.addFolder(named: "Trip", in: ""); await a.refresh(); a.lock(); let trip = try onDisk("Trip/x.txt").appending(path: "Trip"); let gate = Gate()
+    db.onPage = { _ = await gate.wait() }; let unlock = Task { await a.unlock(pin: "123456") }; try await wait { gate.count == 1 }; db.onPage = nil; await a.add([trip], to: ""); gate.release(); await unlock.value
+    #expect(paths(a) == ["Trip", "Trip 2", "Trip 2/x.txt"], "\(paths(a))")
+  }
+  @Test func aFileDroppedAfterAFailedRefreshGetsAFreeName() async throws {
+    let a = await device(); await a.add([try src("x.txt", "old")], to: ""); await a.refresh(); a.lock(); db.failNext = .networkFailure; await a.unlock(pin: "123456"); #expect(a.tree.items.isEmpty)
+    await a.add([try onDisk("x.txt").appending(path: "x.txt")], to: ""); await a.refresh(); #expect(top(a) == ["x 2.txt", "x.txt"], "\(top(a))")
+  }
+  /// A folder is the first thing that needs a name, and nothing was saved yet.
+  @Test func cancelEndsTheWaitForTheNames() async throws {
+    let a = await device(); a.lock(); a.store.retryDelay = .seconds(30); db.offline = true; let trip = try onDisk("Trip/x.txt").appending(path: "Trip"); let add = Task { await a.add([trip], to: "") }
+    try await wait { a.imports.progress?.contains("Waiting for iCloud") == true }; let start = ContinuousClock.now; #expect(db.saveTimes.isEmpty && showsNoName(a)); a.imports.cancel(); await add.value; #expect(.now - start < .seconds(20) && a.imports.progress == nil)
+    db.offline = false; await a.unlock(pin: "123456"); #expect(a.message == "Cancelled. Added 0 of 2." && a.tree.items.isEmpty, "\(a.message ?? "")")
+  }
+
+  // MARK: Names of unfinished saves
+
+  @Test func aDroppedFolderAvoidsTheNameOfANewFolder() async throws {
+    let a = await device(); let trip = try onDisk("Trip/").appending(path: "Trip"); let gate = hold(listings: true); let new = Task { await a.addFolder(named: "Trip", in: "") }; try await wait { gate.count == 1 }
+    let add = Task { await a.add([trip], to: "") }; try await wait { gate.count == 2 }; letGo(gate); await new.value; await add.value; #expect(top(a) == ["Trip", "Trip 2"], "\(top(a))")
+  }
+  /// Two files with one name go into a folder, both by moves, or one by a slow rename or a restore.
+  @Test(arguments: ["move", "rename", "restore"]) func overlappingChangesNeverShareAName(first: String) async throws {
+    let a = await device(); for name in ["d", "e"] { await a.addFolder(named: name, in: "") }; let (d, e) = (try get(a, "d"), try get(a, "e")); await a.add([try src("x.txt", "1")], to: first == "move" ? "" : d.id); let one = try get(a, "x.txt")
+    if first == "rename" { await a.rename(one, to: "y.txt") }; await a.add([try src("x.txt", "2")], to: e.id); let two = try #require(a.tree.children(of: e.id).first); if first == "restore" { await a.moveToTrash(one) }
+    let gate = hold(listings: true); let slow = Task { switch first { case "move": await a.move([one.id], to: d.id); case "rename": await a.rename(one, to: "x.txt"); default: await a.restore(one) } }; try await wait { gate.count == 1 }
+    let move = Task { await a.move([two.id], to: d.id) }; try await wait { gate.count == 2 }; letGo(gate); await slow.value; await move.value; #expect(a.tree.children(of: d.id).map(\.name) == ["x 2.txt", "x.txt"], "\(paths(a))")
+  }
+  /// The list after the unlock still has the old name.
+  @Test func aRenameThatEndsAfterAnUnlockKeepsItsName() async throws {
+    let a = await device(); await a.addFolder(named: "d", in: ""); let d = try get(a, "d"); let gate = hold(listings: true); let rename = Task { await a.rename(d, to: "Trip") }; try await wait { gate.count == 1 }
+    await relockQuietly(a); #expect(top(a) == ["d"]); letGo(gate); await rename.value; await a.addFolder(named: "Trip", in: ""); #expect(top(a) == ["Trip", "Trip 2"], "\(top(a))")
+  }
+  @Test func aNameIsFreeAgainAfterAFailedSave() async throws {
+    let a = await device(); db.failSaves = [CKError(.quotaExceeded)]; await a.addFolder(named: "Trip", in: ""); #expect(top(a).isEmpty); await a.addFolder(named: "Trip", in: ""); #expect(top(a) == ["Trip"])
+  }
+
   // MARK: Cancel
 
   /// The first file is 10 pieces, so 3 batches.

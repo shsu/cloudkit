@@ -107,8 +107,10 @@ enum VaultError: LocalizedError {
     /// The names in each folder, in lowercase, while an import runs. A lock empties `tree`, and the import must still avoid them.
     /// None is removed before the import ends, whatever a refresh or a rename does. At worst, a file gets a number that it didn't need.
     @ObservationIgnored private var remembered: [String: Set<String>]?
-    /// The name that an import is saving now. It isn't in `tree` yet.
-    @ObservationIgnored private var arriving: (name: String, folder: String)?
+    /// False if the import began without the whole list. The first listing completes `remembered` then.
+    @ObservationIgnored private var remembersAll = false
+    /// The names in each folder, in lowercase, that saves on their way have chosen. They aren't in `tree` yet.
+    @ObservationIgnored private var saving: [String: Set<String>] = [:]
     let positions: Positions
 
     init(
@@ -174,11 +176,13 @@ enum VaultError: LocalizedError {
         } catch let error as CKError where error.code == .zoneNotFound || error.code == .userDeletedZone {
             guard mine == listing else { return }
             startOver()
+            let new = listing
             clearCache()  // the files that the pieces belong to are gone
             do {
                 _ = try await database.save(pieceZone)
                 _ = try await database.save(zone)
             } catch { throw VaultError(error) }
+            if new == listing, token == nil { isComplete = true }  // nothing is in a new zone
         } catch let error as CKError where error.code == .changeTokenExpired {
             guard mine == listing, token != nil else { return }
             startOver()
@@ -187,9 +191,11 @@ enum VaultError: LocalizedError {
     }
 
     func addFolder(named name: String, in folder: String) async throws(VaultError) {
-        let record = newRecord(named: freeName(name, in: folder), in: folder)
-        record["isFolder"] = Int64(1)
-        try await save(record)
+        try await withFreeName(name, in: folder) { free async throws(VaultError) in
+            let record = newRecord(named: free, in: folder)
+            record["isFolder"] = Int64(1)
+            try await save(record)
+        }
     }
 
     /// Adds a folder of an import, and returns its ID. Waits and retries like `addFile`.
@@ -242,7 +248,6 @@ enum VaultError: LocalizedError {
             record["pieceSize"] = pieceSize
             if let thumbnail { record.encryptedValues["thumbnail"] = thumbnail }
             if let info { record.encryptedValues["info"] = try JSONEncoder().encode(info) }
-            try Task.checkCancellation()
             try await list(record, named: name, in: folder, waiting: waiting)
         } catch { throw VaultError(error) }
     }
@@ -250,45 +255,74 @@ enum VaultError: LocalizedError {
     /// Saves the listing of an imported file or folder under a free name. It has its own task, because a cancel must not stop it halfway:
     /// a listing can arrive without a reply, and its pieces have to stay then.
     private func list(_ record: CKRecord, named name: String, in folder: String, waiting: @escaping () -> Void) async throws {
-        let free = freeName(name, in: folder, forImport: true)
-        record.encryptedValues["name"] = free
-        arriving = (free, folder)
-        defer { arriving = nil }
-        try await Task {
-            var saved = try await upload([record], waiting: waiting).first
-            let id = record.recordID.recordName
-            Self.pendingUploads[id] = nil
-            // Only the confirmation got lost. If this fails too, the next refresh lists the file.
-            if saved == nil { saved = try? await database.record(for: record.recordID) }
-            // The upload may have begun before a lock and an unlock. A refresh since then can already hold a newer version.
-            if let saved, !isLocked, records[id] == nil { keep(saved) }
-        }.value
+        if !remembersAll {
+            try await remember(isComplete ? tree : wholeList(waiting: waiting))
+            remembersAll = true
+        }
+        try Task.checkCancellation()
+        try await withFreeName(name, in: folder, forImport: true) { free in
+            record.encryptedValues["name"] = free
+            try await Task {
+                var saved = try await upload([record], waiting: waiting).first
+                let id = record.recordID.recordName
+                Self.pendingUploads[id] = nil
+                // Only the confirmation got lost. If this fails too, the next refresh lists the file.
+                if saved == nil { saved = try? await database.record(for: record.recordID) }
+                // The upload may have begun before a lock and an unlock. A refresh since then can already hold a newer version.
+                if let saved, !isLocked, records[id] == nil { keep(saved) }
+            }.value
+        }
+    }
+
+    /// Reads the names in iCloud from the start. They never go into `tree`, because the vault can be locked.
+    private func wholeList(waiting: () -> Void) async throws -> Tree {
+        var list = Tree()
+        var since: CKServerChangeToken?
+        var more = true
+        while more {
+            try Task.checkCancellation()
+            do {
+                let page = try await retrying(waiting: waiting) {
+                    try await database.recordZoneChanges(
+                        inZoneWith: zone.zoneID, since: since, desiredKeys: ["name", "parent", "isFolder", "trashed"], resultsLimit: nil)
+                }
+                for result in page.modificationResultsByID.values { list.put(Self.item(try result.get().record)) }
+                for deletion in page.deletions { list.remove(deletion.recordID.recordName) }
+                (since, more) = (page.changeToken, page.moreComing)
+            } catch let error as CKError where error.code == .zoneNotFound || error.code == .userDeletedZone { return Tree() }
+        }
+        return list
     }
 
     /// Saves new records that only this upload writes, so one that already exists is an earlier try that did arrive.
     /// Returns the records that iCloud confirmed now.
     private func upload(_ new: [CKRecord], waiting: () -> Void) async throws -> [CKRecord] {
+        try await retrying(waiting: waiting) {
+            let results = try await saveResults(new)
+            var arrived = false
+            var errors: [any Error] = []
+            var saved: [CKRecord] = []
+            for record in new {
+                switch results[record.recordID] {
+                case .success(let record): saved.append(record)
+                case .failure(let error as CKError) where error.code == .serverRecordChanged: arrived = true
+                case .failure(let error): errors.append(error)
+                case nil: throw VaultError.cloud("iCloud didn’t confirm the upload.")
+                }
+            }
+            // A batch is saved as a whole, so one record that exists means that they all arrived.
+            // Otherwise, look for the error that isn't about the batch.
+            if !arrived, let error = errors.first(where: { ($0 as? CKError)?.code != .batchRequestFailed }) ?? errors.first { throw error }
+            return saved
+        }
+    }
+
+    /// Waits and tries again when the connection drops or iCloud is busy.
+    private func retrying<Value>(waiting: () -> Void, _ body: () async throws -> Value) async throws -> Value {
         var tries = 0
         while true {
             tries += 1
-            do {
-                let results = try await saveResults(new)
-                var arrived = false
-                var errors: [any Error] = []
-                var saved: [CKRecord] = []
-                for record in new {
-                    switch results[record.recordID] {
-                    case .success(let record): saved.append(record)
-                    case .failure(let error as CKError) where error.code == .serverRecordChanged: arrived = true
-                    case .failure(let error): errors.append(error)
-                    case nil: throw VaultError.cloud("iCloud didn’t confirm the upload.")
-                    }
-                }
-                // A batch is saved as a whole, so one record that exists means that they all arrived.
-                // Otherwise, look for the error that isn't about the batch.
-                if !arrived, let error = errors.first(where: { ($0 as? CKError)?.code != .batchRequestFailed }) ?? errors.first { throw error }
-                return saved
-            } catch let error as CKError where tries < uploadTries && Self.isTemporary(error) {
+            do { return try await body() } catch let error as CKError where tries < uploadTries && Self.isTemporary(error) {
                 waiting()
                 let delay = min(retryDelay * (1 << min(tries - 1, 10)), .seconds(60))
                 try await Task.sleep(for: max(delay, .seconds(error.retryAfterSeconds ?? 0)))
@@ -333,14 +367,18 @@ enum VaultError: LocalizedError {
 
     func rename(_ id: String, to name: String) async throws(VaultError) {
         guard let item = tree.items[id], item.name != name else { return }
-        try await change(id) { $0.encryptedValues["name"] = freeName(name, in: item.parent) }
+        try await withFreeName(name, in: item.parent) { free async throws(VaultError) in
+            try await change(id) { $0.encryptedValues["name"] = free }
+        }
     }
 
     func move(_ id: String, to folder: String) async throws(VaultError) {
         guard let item = tree.items[id], tree.moveTargets(for: [id]).contains(where: { $0.id == folder }) else { throw .changedElsewhere }
-        try await change(id) {
-            $0["parent"] = folder
-            $0.encryptedValues["name"] = freeName(item.name, in: folder)
+        try await withFreeName(item.name, in: folder) { free async throws(VaultError) in
+            try await change(id) {
+                $0["parent"] = folder
+                $0.encryptedValues["name"] = free
+            }
         }
     }
 
@@ -351,10 +389,12 @@ enum VaultError: LocalizedError {
     func restore(_ id: String) async throws(VaultError) {
         guard let item = tree.items[id] else { return }
         let folder = tree.restoreParent(for: id)
-        try await change(id) {
-            $0["trashed"] = nil as Date?
-            $0["parent"] = folder
-            $0.encryptedValues["name"] = freeName(item.name, in: folder)
+        try await withFreeName(item.name, in: folder) { free async throws(VaultError) in
+            try await change(id) {
+                $0["trashed"] = nil as Date?
+                $0["parent"] = folder
+                $0.encryptedValues["name"] = free
+            }
         }
     }
 
@@ -590,23 +630,31 @@ enum VaultError: LocalizedError {
 
     /// An import calls this when it starts, and `forgetNames` when it ends.
     func rememberNames() {
-        var names: [String: Set<String>] = [Tree.root: names(in: Tree.root)]  // with items whose folder is gone
-        for item in tree.items.values where item.trashed == nil { names[item.parent, default: []].insert(item.name.lowercased()) }
-        remembered = names
+        (remembered, remembersAll) = ([:], isComplete)
+        remember(tree)
     }
 
     func forgetNames() { remembered = nil }
 
-    private func names(in folder: String) -> Set<String> { Set(tree.children(of: folder).map { $0.name.lowercased() }) }
+    private func remember(_ list: Tree) {
+        for item in list.items.values where item.trashed == nil { remembered?[item.parent, default: []].insert(item.name.lowercased()) }
+        remembered?[Tree.root, default: []].formUnion(names(in: Tree.root, of: list))  // with items whose folder is gone
+    }
 
-    /// A name that nothing in the folder has. An import also avoids every name that it remembers.
-    private func freeName(_ name: String, in folder: String, forImport: Bool = false) -> String {
-        var used = names(in: folder)
+    private func names(in folder: String, of list: Tree) -> Set<String> { Set(list.children(of: folder).map { $0.name.lowercased() }) }
+
+    /// Saves under a name that nothing in the folder has. Nothing else can choose that name until the save has ended and `tree` shows the result.
+    /// An import also avoids every name that it remembers.
+    private func withFreeName<Failure: Error>(
+        _ name: String, in folder: String, forImport: Bool = false, _ save: (String) async throws(Failure) -> Void
+    ) async throws(Failure) {
+        var used = names(in: folder, of: tree).union(saving[folder] ?? [])
         if forImport { used.formUnion(remembered?[folder] ?? []) }
-        if let arriving, arriving.folder == folder { used.insert(arriving.name.lowercased()) }
         let free = Tree.freeName(name, avoiding: used)
-        remembered?[folder, default: []].insert(free.lowercased())  // before the save, which can take a while
-        return free
+        saving[folder, default: []].insert(free.lowercased())
+        defer { saving[folder]?.remove(free.lowercased()) }
+        remembered?[folder, default: []].insert(free.lowercased())
+        try await save(free)
     }
 
     // MARK: Records
@@ -644,10 +692,15 @@ enum VaultError: LocalizedError {
     }
 
     private func keep(_ record: CKRecord) {
-        let id = record.recordID.recordName
-        records[id] = record
-        let item = Item(
-            id: id,
+        let item = Self.item(record)
+        records[item.id] = record
+        tree.put(item)
+        if item.trashed == nil { remembered?[item.parent, default: []].insert(item.name.lowercased()) }
+    }
+
+    private static func item(_ record: CKRecord) -> Item {
+        Item(
+            id: record.recordID.recordName,
             name: record.encryptedValues["name"] as? String ?? "Name unavailable",
             parent: record["parent"] as? String ?? Tree.root,
             isFolder: record["isFolder"] as? Int64 == 1,
@@ -656,8 +709,6 @@ enum VaultError: LocalizedError {
             added: record.creationDate ?? .distantPast,
             trashed: record["trashed"] as? Date,
             info: (record.encryptedValues["info"] as? Data).flatMap { try? JSONDecoder().decode(MediaInfo.self, from: $0) })
-        tree.put(item)
-        if item.trashed == nil { remembered?[item.parent, default: []].insert(item.name.lowercased()) }
     }
 
     private func drop(_ id: String) {
