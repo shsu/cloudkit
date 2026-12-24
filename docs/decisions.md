@@ -18,7 +18,7 @@ Last updated 2026-12-24. The [design](superpowers/specs/2026-12-23-mac-and-iphon
 | The iPhone only plays and marks favorites | The owner organizes on the Mac. |
 | The Mac toolbar has **Select** but no Move To, Export, or Delete | The owner wants it minimal. Drag selected items to move them. The menus of a single file do the rest. |
 | Two levels of folders | The owner prefers it. Imported files from deeper folders move up to the second level. |
-| Subtitles for recordings only, in `zh-CN`, `zh-TW`, and `en-US`, never saved | The owner chose this. The app can read a whole recording, but it can't easily get the sound of a streamed video. |
+| Subtitles for recordings only, in `zh-TW` and `en-US`, never saved | The owner chose this. The app can read a whole recording, but it can't easily get the sound of a streamed video. |
 | The loading line is faint and goes away when loading is done | A bright bar drew attention when nothing was left to do. |
 
 ## Rejected
@@ -65,7 +65,7 @@ The tests and both Xcode 27 builds pass on GitHub. Nobody has tried any of these
 
 - The app on a Mac or an iPhone, or with real iCloud. Start with a long video, and then try 4K at 1.5×.
 - Face ID and Touch ID. On iOS 27 the screen may stay covered for about 2 seconds after Face ID.
-- Whether Apple supports the three subtitle languages on these devices, and how accurate the text is.
+- Whether Apple supports the two subtitle languages on these devices, and how accurate the text is.
 - Drops on the sidebar, the menu commands, and Command-L in full screen.
 - The position of the loading line inside the iPhone slider.
 

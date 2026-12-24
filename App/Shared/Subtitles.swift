@@ -107,7 +107,6 @@ struct SubtitlePicker: View {
     var body: some View {
         Picker("Subtitles", selection: $language) {
             Text("Off").tag("")
-            Text("Chinese (Mainland)").tag("zh-CN")
             Text("Chinese (Taiwan)").tag("zh-TW")
             Text("English (US)").tag("en-US")
         }

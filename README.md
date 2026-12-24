@@ -150,7 +150,7 @@ The app plays the formats that Apple's player supports, such as MP4, MOV, MP3, a
 
 ## Subtitles for recordings
 
-Open a recording, and then choose a language from the captions button next to the heart: Chinese (Mainland), Chinese (Taiwan), or English (US). The device turns the speech into text while you listen. Nothing is saved, and no sound leaves the device. Closing the recording discards the subtitles.
+Open a recording, and then choose a language from the captions button next to the heart: Chinese (Taiwan) or English (US). The device turns the speech into text while you listen. Nothing is saved, and no sound leaves the device. Closing the recording discards the subtitles.
 
 The device may download the language from Apple once. It loads the whole recording first, so the first subtitles take a moment. Videos have no subtitles.
 
