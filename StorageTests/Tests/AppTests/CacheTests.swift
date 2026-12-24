@@ -25,6 +25,12 @@ extension T {
     try await a.store.refresh(); #expect(db.count("Pieces") == 3 && pending == 0)
     await a.refresh(); await a.show(try get(a, "x.txt")); #expect(a.message?.hasPrefix("Added") == true); #expect(try String(contentsOf: #require(a.preview), encoding: .utf8) == "hello world")
   }
+  /// The page is read before the listing arrives, and the upload gives up before the page does.
+  @Test func anUploadThatGivesUpDuringARefreshKeepsItsPieces() async throws {
+    let a = await device(); a.store.uploadTries = 1; let gate = Gate(); db.onPage = { _ = await gate.wait() }; let refresh = Task { await a.refresh() }; try await wait { gate.count == 1 }
+    db.loseReply = true; await a.add([try src("x.txt", "hello world")], to: ""); #expect(a.message?.hasPrefix("Not added") == true && db.count("Items") == 1 && pending == 1)
+    db.onPage = nil; gate.release(); await refresh.value; #expect(db.count("Pieces") == 3); await a.refresh(); #expect(pending == 0); await a.show(try get(a, "x.txt")); #expect(try String(contentsOf: #require(a.preview), encoding: .utf8) == "hello world")
+  }
   /// A refused change refreshes the list. If the vault locked in between, that would read the names again.
   @Test func aRefusedChangeAfterALockLoadsNoNames() async throws {
     let a = await device(); await a.add([try src("x.txt", "hello")], to: ""); let b = await device("b"); await a.rename(try get(a, "x.txt"), to: "a.txt")
