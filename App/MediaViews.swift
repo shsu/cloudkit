@@ -324,5 +324,3 @@ struct DataImage: View {
         #endif
     }
 }
-
-func probePhoneOnlyFault() -> NSImage? { nil }
