@@ -1,0 +1,1 @@
+../../../Core/Sources/Core/FolderScan.swift
