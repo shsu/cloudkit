@@ -1,6 +1,6 @@
 # Plan: a Mac manager and an iPhone player
 
-Status: draft for review. This plan builds the [approved design](../specs/2026-12-23-mac-and-iphone-design.md).
+Status: built. Only the checks on real devices are open. This plan builds the [approved design](../specs/2026-12-23-mac-and-iphone-design.md).
 
 ## How the work runs
 

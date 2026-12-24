@@ -163,6 +163,10 @@ The device may download the language from Apple once. It loads the whole recordi
 
 The lock belongs to the device. It doesn't encrypt anything. Anyone who knows your iPhone passcode or Mac password can open the vault.
 
+## Why it works this way
+
+[Decisions, Apple APIs, and open points](docs/decisions.md) explains the choices, what was rejected, and the known limits.
+
 ## Test the code
 
 Test the shared code:

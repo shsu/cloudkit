@@ -2,6 +2,7 @@
 
 A private media vault for one person. The Mac app manages and plays files. The iPhone app browses, plays, and marks favorites.
 Read the [design](docs/superpowers/specs/2026-12-23-mac-and-iphone-design.md) before changing behavior, and the [plan](docs/superpowers/plans/2026-12-23-mac-and-iphone.md) for the order of work.
+Read [decisions](docs/decisions.md) before you suggest a feature, change an Apple API, or reopen a choice. Record each new decision there.
 
 ## Check every change
 

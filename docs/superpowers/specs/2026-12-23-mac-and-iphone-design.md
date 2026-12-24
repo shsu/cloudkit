@@ -1,6 +1,6 @@
 # CloudVault: a Mac manager and an iPhone player
 
-Status: approved on 2026-12-23. Nothing described here is built yet unless "What exists today" says so.
+Status: approved on 2026-12-23, and built. [Decisions](../../decisions.md) lists later choices and what nobody has tried on a device yet.
 
 ## Intent
 
@@ -43,7 +43,7 @@ The result fails, even if it works technically, in any of these cases:
 - The storage layout stays compatible. New fields and record types are allowed. Existing ones keep their meaning.
 - An iPad runs the iPhone screens. It gets no layout of its own.
 
-## What exists today
+## What existed before this design
 
 The current app is about 1,900 lines of Swift. It has never been built in Xcode or run on a device. Its storage and locking logic passes tests against a stand-in for CloudKit. The stand-in and those tests sit outside the app's folder and aren't in this repo yet. The screens and the player have only had a syntax check.
 
@@ -139,7 +139,7 @@ A video stopped on the Mac continues from the same place on the iPhone, and the 
 
 ## Cache and locking
 
-Locking currently deletes the cache, and the cache holds 1 GB. After this change, locking keeps the encrypted pieces on disk and their key in memory, and the cache holds up to 10 GB. Both changes apply to both devices.
+Before this design, locking deleted the cache, and the cache held 1 GB. Now locking keeps the encrypted pieces on disk and their key in memory, and the cache holds up to 10 GB. Both changes apply to both devices.
 
 ### What a lock does
 
